@@ -1,0 +1,12 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+
+test('manifest and built artifacts', () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url)))
+  assert.equal(pkg.name, 'dsh-mobile-companion')
+  assert.equal(pkg.dsh.client.platform, 'web')
+  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-remote-connection'))
+  assert.ok(fs.existsSync(new URL('../lib/index.js', import.meta.url)))
+  assert.match(fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8'), /dsh-mobile-companion/)
+})
