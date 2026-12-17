@@ -66,12 +66,170 @@ function pushUnavailable() {
   return { status: 503, body: { error: 'push notifications unavailable' } }
 }
 
+function zcodeTaskAvailability(zcodeTasks) {
+  if (!zcodeTasks) return { available: false, reason: 'ZCode phone tasks are unavailable' }
+  let available = false
+  try {
+    available = typeof zcodeTasks.available === 'function' ? zcodeTasks.available() === true : true
+  } catch {
+    available = false
+  }
+  const reason = typeof zcodeTasks.unavailableReason === 'string' && zcodeTasks.unavailableReason
+    ? zcodeTasks.unavailableReason
+    : (available ? null : 'ZCode phone tasks are unavailable')
+  return { available, reason }
+}
+
+function zcodeTaskErrorResult(error, logger) {
+  const code = error && error.code
+  const message = error && typeof error.message === 'string' && error.message
+    ? error.message
+    : 'ZCode phone task request failed'
+  if (code === 'ZCODE_TASK_NOT_FOUND') return { status: 404, body: { error: message } }
+  if (code === 'ZCODE_TASK_INVALID') return { status: 400, body: { error: message } }
+  if (code === 'ZCODE_TASK_CONFLICT') return { status: 409, body: { error: message } }
+  if (code === 'ZCODE_TASK_UNAVAILABLE' || code === 'ZCODE_TASK_BACKEND') {
+    return { status: 503, body: { error: message } }
+  }
+  logger?.warn?.(`[mobile-companion] ZCode phone task API failed: ${message}`)
+  return { status: 503, body: { error: 'ZCode phone tasks are temporarily unavailable' } }
+}
+
 /**
  * Owner-only JSON API for the mobile companion.
  * The actual HTTP transport is supplied by routes.js; this module stays
  * testable without a Harness Host.
  */
-export function createApi({ store, bridge, publicHost = null, power, push, zcode, config = {}, logger = console }) {
+export function createApi({
+  store,
+  bridge,
+  publicHost = null,
+  power,
+  push,
+  zcode,
+  zcodeTasks,
+  config = {},
+  logger = console,
+}) {
+  async function handlePhoneZcode({ method, pathname, body }) {
+    if (pathname === '/mobile/api/zcode/workspaces') {
+      if (method !== 'GET') {
+        return { status: 405, headers: { allow: 'GET' }, body: { error: 'method not allowed' } }
+      }
+      const availability = zcodeTaskAvailability(zcodeTasks)
+      try {
+        const workspaces = zcodeTasks && typeof zcodeTasks.listWorkspaces === 'function'
+          ? await zcodeTasks.listWorkspaces()
+          : []
+        return {
+          status: 200,
+          body: {
+            available: availability.available,
+            workspaces,
+            ...(availability.available ? {} : { error: availability.reason }),
+          },
+        }
+      } catch (error) {
+        return zcodeTaskErrorResult(error, logger)
+      }
+    }
+
+    const tasksBase = '/mobile/api/zcode/tasks'
+    if (pathname === tasksBase) {
+      if (method === 'GET') {
+        const availability = zcodeTaskAvailability(zcodeTasks)
+        try {
+          const tasks = zcodeTasks && typeof zcodeTasks.list === 'function' ? zcodeTasks.list() : []
+          return {
+            status: 200,
+            body: {
+              available: availability.available,
+              tasks,
+              ...(availability.available ? {} : { error: availability.reason }),
+            },
+          }
+        } catch (error) {
+          return zcodeTaskErrorResult(error, logger)
+        }
+      }
+      if (method === 'POST') {
+        if (!zcodeTasks) {
+          return { status: 503, body: { error: 'ZCode phone tasks are unavailable' } }
+        }
+        const availability = zcodeTaskAvailability(zcodeTasks)
+        if (!availability.available) {
+          return { status: 503, body: { error: availability.reason } }
+        }
+        try {
+          const task = await zcodeTasks.create(body)
+          return { status: 200, body: { task } }
+        } catch (error) {
+          return zcodeTaskErrorResult(error, logger)
+        }
+      }
+      return { status: 405, headers: { allow: 'GET, POST' }, body: { error: 'method not allowed' } }
+    }
+
+    if (!pathname.startsWith(`${tasksBase}/`)) return null
+    const rest = pathname.slice(tasksBase.length + 1)
+    const segments = rest.split('/')
+    if (segments.length > 2) return { status: 404, body: { error: 'not found' } }
+    let id
+    let action
+    try {
+      id = decodeURIComponent(segments[0] ?? '')
+      action = segments.length === 2 ? decodeURIComponent(segments[1]) : null
+    } catch {
+      return { status: 400, body: { error: 'invalid task id' } }
+    }
+    if (!id) return { status: 400, body: { error: 'invalid task id' } }
+
+    if (action === null) {
+      if (method !== 'GET') {
+        return { status: 405, headers: { allow: 'GET' }, body: { error: 'method not allowed' } }
+      }
+      const availability = zcodeTaskAvailability(zcodeTasks)
+      if (!availability.available) {
+        return { status: 200, body: { available: false, error: availability.reason } }
+      }
+      try {
+        const task = await zcodeTasks.get(id)
+        return { status: 200, body: { available: true, task } }
+      } catch (error) {
+        return zcodeTaskErrorResult(error, logger)
+      }
+    }
+
+    const actions = new Set(['input', 'stop', 'permission', 'user-input'])
+    if (!actions.has(action)) return { status: 404, body: { error: 'not found' } }
+    if (method !== 'POST') {
+      return { status: 405, headers: { allow: 'POST' }, body: { error: 'method not allowed' } }
+    }
+    if (!zcodeTasks) {
+      return { status: 503, body: { error: 'ZCode phone tasks are unavailable' } }
+    }
+    const availability = zcodeTaskAvailability(zcodeTasks)
+    if (!availability.available) {
+      return { status: 503, body: { error: availability.reason } }
+    }
+    try {
+      let task
+      if (action === 'input') {
+        const content = body && typeof body === 'object' && !Array.isArray(body) ? body.content : undefined
+        task = await zcodeTasks.send(id, content)
+      } else if (action === 'stop') {
+        task = await zcodeTasks.stop(id)
+      } else if (action === 'permission') {
+        task = await zcodeTasks.answerPermission(id, body)
+      } else {
+        task = await zcodeTasks.answerUserInput(id, body)
+      }
+      return { status: 200, body: { task } }
+    } catch (error) {
+      return zcodeTaskErrorResult(error, logger)
+    }
+  }
+
   async function handle({ method, pathname, query, body, peer }) {
     if (peer === undefined || peer === null) {
       return { status: 401, body: { error: 'authentication required' } }
@@ -197,6 +355,9 @@ export function createApi({ store, bridge, publicHost = null, power, push, zcode
         return { status: 503, body: { error: 'ZCode data is temporarily unavailable' } }
       }
     }
+
+    const phoneResult = await handlePhoneZcode({ method, pathname, body })
+    if (phoneResult) return phoneResult
 
     return { status: 404, body: { error: 'not found' } }
   }

@@ -10,6 +10,11 @@ import { serviceWorkerSource } from './service-worker.js'
 import { createStore } from './state.js'
 import { createZcodeReader } from './zcode-read.js'
 import { createDesktopTaskWatcher } from './zcode-watch.js'
+import {
+  createTaskManager,
+  createZcodeProtocolFactory,
+  resolveZcodeRuntime,
+} from './zcode-tasks.js'
 
 export const inject = ['webServer']
 
@@ -42,13 +47,80 @@ export function apply(ctx, config = {}) {
     enabled: () => store.get().settings.keepAwake,
     logger,
   })
-  const zcode = createZcodeReader({ root: zcodeRootOf(config), logger })
+  const zcodeRoot = zcodeRootOf(config)
+  const zcode = createZcodeReader({ root: zcodeRoot, logger })
+  const zcodeRuntime = resolveZcodeRuntime({ config, zcodeRoot, env: process.env })
+  if (!zcodeRuntime.available) {
+    logger.warn?.(`[mobile-companion] ZCode phone tasks disabled: ${zcodeRuntime.unavailableReason}`)
+  }
+
+  async function listTaskWorkspaces() {
+    const entries = []
+    const seen = new Set()
+    const add = (workspacePath, label, source) => {
+      if (typeof workspacePath !== 'string' || !workspacePath || seen.has(workspacePath)) return
+      seen.add(workspacePath)
+      entries.push({
+        path: workspacePath,
+        label: typeof label === 'string' && label.trim() ? label.trim() : path.basename(workspacePath),
+        source,
+      })
+    }
+    try {
+      const registry = ctx.workspaceRegistry ?? ctx.get?.('workspaceRegistry')
+      if (registry && typeof registry.list === 'function') {
+        const list = await registry.list()
+        if (Array.isArray(list)) {
+          for (const workspace of list) {
+            if (!workspace || typeof workspace !== 'object') continue
+            add(workspace.path, workspace.title, 'dsh')
+          }
+        }
+      }
+    } catch (error) {
+      logger.warn?.(`[mobile-companion] could not list DSH workspaces: ${error?.message ?? error}`)
+    }
+    if (entries.length === 0) {
+      try {
+        if (zcode.available()) {
+          for (const task of zcode.listDesktopTasks({ limit: 20 })) {
+            add(task.workspacePath, '', 'zcode')
+          }
+        }
+      } catch (error) {
+        logger.warn?.(`[mobile-companion] could not list recent ZCode workspaces: ${error?.message ?? error}`)
+      }
+    }
+    return entries
+  }
+
+  async function resolveLatestZcodeModel() {
+    try {
+      if (!zcode.available()) return null
+      const latest = zcode.listDesktopTasks({ limit: 1 })[0]
+      return latest && typeof latest.model === 'string' && latest.model ? latest.model : null
+    } catch {
+      return null
+    }
+  }
+
+  const zcodeTasks = createTaskManager({
+    protocolFactory: zcodeRuntime.available
+      ? createZcodeProtocolFactory({ runtime: zcodeRuntime, env: process.env, logger })
+      : null,
+    workspaces: listTaskWorkspaces,
+    notify: notifier,
+    logger,
+    available: zcodeRuntime.available,
+    unavailableReason: zcodeRuntime.unavailableReason,
+    resolveModel: resolveLatestZcodeModel,
+  })
   const bridge = createBridge({
     port: bridgePort,
     targetPort: () => ctx.webServer.port,
     logger,
   })
-  const api = createApi({ store, bridge, publicHost, push, power, zcode, config, logger })
+  const api = createApi({ store, bridge, publicHost, push, power, zcode, zcodeTasks, config, logger })
   const disposeRoutes = registerRoutes(ctx, api, { serviceWorkerSource, logger })
 
   async function resolveTitle(sessionId, session) {
@@ -87,6 +159,7 @@ export function apply(ctx, config = {}) {
     const watcher = createDesktopTaskWatcher({ reader: zcode, notify: notifier, logger })
     return () => { watcher.stop() }
   }, 'mobile-companion: zcode watcher')
+  ctx.effect(() => () => { zcodeTasks.dispose() }, 'mobile-companion: zcode phone tasks')
   ctx.effect(() => {
     void bridge.start().then(
       port => logger.info?.(`[mobile-companion] loopback bridge listening on 127.0.0.1:${port} -> Harness web server`),

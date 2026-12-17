@@ -160,3 +160,140 @@ test('desktop ZCode API is owner-only, handles availability, and forwards limits
   assert.equal((await call('/mobile/api/zcode/desktop/tasks', 'GET', undefined, new URLSearchParams(), null)).status, 401)
   assert.equal((await call('/mobile/api/zcode/desktop/tasks', 'POST')).status, 405)
 })
+
+test('phone ZCode task API exposes workspaces and tasks and validates actions', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mobile-companion-phone-zcode-api-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const store = createStore({ dir, logger: { warn: () => {} } })
+  const calls = []
+  let available = true
+  const task = {
+    id: 'phone-1',
+    title: 'Phone task',
+    status: 'idle',
+    messages: [],
+    pendingPermissions: [],
+    pendingUserInputs: [],
+  }
+  const workspaces = [{ label: 'Alpha', path: '/work/a', source: 'dsh' }]
+  const zcodeTasks = {
+    available: () => available,
+    unavailableReason: 'ZCode CLI 不可用',
+    list: () => { calls.push(['list']); return [task] },
+    get: async id => {
+      calls.push(['get', id])
+      if (id !== task.id) throw Object.assign(new Error('ZCode 任务不存在或已过期。'), { code: 'ZCODE_TASK_NOT_FOUND' })
+      return task
+    },
+    create: async body => {
+      calls.push(['create', body])
+      if (body?.workspacePath === 'missing') {
+        throw Object.assign(new Error('所选工作区已不存在，请刷新后重试。'), { code: 'ZCODE_TASK_INVALID' })
+      }
+      if (body?.workspacePath === 'busy') {
+        throw Object.assign(new Error('ZCode 无法使用当前账号模型。请先完成 zcode login。'), { code: 'ZCODE_TASK_BACKEND' })
+      }
+      return task
+    },
+    send: async (id, content) => { calls.push(['send', id, content]); return task },
+    stop: async id => { calls.push(['stop', id]); return task },
+    answerPermission: async (id, body) => { calls.push(['permission', id, body]); return task },
+    answerUserInput: async (id, body) => { calls.push(['userInput', id, body]); return task },
+    listWorkspaces: async () => { calls.push(['workspaces']); return workspaces },
+  }
+  const api = createApi({
+    store,
+    bridge: { status: () => ({ listening: true, port: 17861 }) },
+    zcodeTasks,
+  })
+  const owner = { principal: { kind: 'owner' } }
+  const call = (pathname, method = 'GET', body, peer = owner) => api.handle({
+    method,
+    pathname,
+    query: new URLSearchParams(),
+    body,
+    peer,
+  })
+
+  const list = await call('/mobile/api/zcode/tasks')
+  assert.equal(list.status, 200)
+  assert.deepEqual(list.body, { available: true, tasks: [task] })
+  assert.deepEqual(calls.at(-1), ['list'])
+
+  const workspaceList = await call('/mobile/api/zcode/workspaces')
+  assert.equal(workspaceList.status, 200)
+  assert.deepEqual(workspaceList.body, { available: true, workspaces })
+  assert.deepEqual(calls.at(-1), ['workspaces'])
+
+  const detail = await call('/mobile/api/zcode/tasks/phone-1')
+  assert.equal(detail.status, 200)
+  assert.deepEqual(detail.body, { available: true, task })
+  assert.equal((await call('/mobile/api/zcode/tasks/missing')).status, 404)
+
+  const created = await call('/mobile/api/zcode/tasks', 'POST', { workspacePath: '/work/a', mode: 'build' })
+  assert.equal(created.status, 200)
+  assert.deepEqual(created.body, { task })
+  assert.deepEqual(calls.at(-1), ['create', { workspacePath: '/work/a', mode: 'build' }])
+  assert.equal((await call('/mobile/api/zcode/tasks', 'POST', { workspacePath: 'missing' })).status, 400)
+  const backendError = await call('/mobile/api/zcode/tasks', 'POST', { workspacePath: 'busy' })
+  assert.equal(backendError.status, 503)
+  assert.match(backendError.body.error, /zcode login/i)
+
+  assert.equal((await call('/mobile/api/zcode/tasks/phone-1/input', 'POST', { content: 'hello' })).status, 200)
+  assert.deepEqual(calls.at(-1), ['send', 'phone-1', 'hello'])
+  assert.equal((await call('/mobile/api/zcode/tasks/phone-1/stop', 'POST', {})).status, 200)
+  assert.deepEqual(calls.at(-1), ['stop', 'phone-1'])
+  const permissionBody = { requestId: 'perm-1', optionId: 'allow' }
+  assert.equal((await call('/mobile/api/zcode/tasks/phone-1/permission', 'POST', permissionBody)).status, 200)
+  assert.deepEqual(calls.at(-1), ['permission', 'phone-1', permissionBody])
+  const inputBody = { requestId: 'input-1', action: 'accept', content: { answer: 'A' } }
+  assert.equal((await call('/mobile/api/zcode/tasks/phone-1/user-input', 'POST', inputBody)).status, 200)
+  assert.deepEqual(calls.at(-1), ['userInput', 'phone-1', inputBody])
+
+  assert.equal((await call('/mobile/api/zcode/tasks', 'DELETE')).status, 405)
+  assert.equal((await call('/mobile/api/zcode/workspaces', 'POST')).status, 405)
+  assert.equal((await call('/mobile/api/zcode/tasks/phone-1', 'POST')).status, 405)
+  assert.equal((await call('/mobile/api/zcode/tasks/phone-1/input', 'GET')).status, 405)
+  assert.equal((await call('/mobile/api/zcode/tasks/phone-1/unknown', 'POST')).status, 404)
+  assert.equal((await call('/mobile/api/zcode/tasks/phone-1/input/extra', 'POST')).status, 404)
+  assert.equal((await call('/mobile/api/zcode/tasks/')).status, 400)
+  assert.equal((await call('/mobile/api/zcode/tasks', 'GET', undefined, { principal: { kind: 'guest' } })).status, 403)
+  assert.equal((await call('/mobile/api/zcode/tasks', 'GET', undefined, null)).status, 401)
+
+  available = false
+  assert.deepEqual((await call('/mobile/api/zcode/tasks')).body, {
+    available: false,
+    tasks: [task],
+    error: 'ZCode CLI 不可用',
+  })
+  assert.deepEqual((await call('/mobile/api/zcode/workspaces')).body, {
+    available: false,
+    workspaces,
+    error: 'ZCode CLI 不可用',
+  })
+  assert.deepEqual((await call('/mobile/api/zcode/tasks/phone-1')).body, {
+    available: false,
+    error: 'ZCode CLI 不可用',
+  })
+  const unavailableCreate = await call('/mobile/api/zcode/tasks', 'POST', { workspacePath: '/work/a' })
+  assert.equal(unavailableCreate.status, 503)
+  assert.equal(unavailableCreate.body.error, 'ZCode CLI 不可用')
+
+  const noManager = createApi({ store, bridge: { status: () => ({ listening: true, port: 17861 }) } })
+  const noManagerList = await noManager.handle({
+    method: 'GET',
+    pathname: '/mobile/api/zcode/tasks',
+    query: new URLSearchParams(),
+    peer: owner,
+  })
+  assert.equal(noManagerList.status, 200)
+  assert.equal(noManagerList.body.available, false)
+  const noManagerCreate = await noManager.handle({
+    method: 'POST',
+    pathname: '/mobile/api/zcode/tasks',
+    query: new URLSearchParams(),
+    body: { workspacePath: '/work/a' },
+    peer: owner,
+  })
+  assert.equal(noManagerCreate.status, 503)
+})

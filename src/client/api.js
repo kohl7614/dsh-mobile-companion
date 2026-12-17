@@ -39,3 +39,29 @@ export const getZcodeDesktopTask = (id, limit = 200, signal) => request(
   `/mobile/api/zcode/desktop/tasks/${encodeURIComponent(id)}?limit=${encodeURIComponent(limit)}`,
   { signal },
 )
+export const getZcodePhoneTasks = (signal) => request('/mobile/api/zcode/tasks', { signal })
+export const getZcodePhoneTask = (id, signal) => request(
+  `/mobile/api/zcode/tasks/${encodeURIComponent(id)}`,
+  { signal },
+)
+export const getZcodePhoneWorkspaces = (signal) => request('/mobile/api/zcode/workspaces', { signal })
+export const createZcodePhoneTask = (draft) => request('/mobile/api/zcode/tasks', {
+  method: 'POST',
+  body: draft,
+})
+export const sendZcodePhoneInput = (id, content) => request(
+  `/mobile/api/zcode/tasks/${encodeURIComponent(id)}/input`,
+  { method: 'POST', body: { content } },
+)
+export const stopZcodePhoneTask = (id) => request(
+  `/mobile/api/zcode/tasks/${encodeURIComponent(id)}/stop`,
+  { method: 'POST', body: {} },
+)
+export const answerZcodePhonePermission = (id, body) => request(
+  `/mobile/api/zcode/tasks/${encodeURIComponent(id)}/permission`,
+  { method: 'POST', body },
+)
+export const answerZcodePhoneUserInput = (id, body) => request(
+  `/mobile/api/zcode/tasks/${encodeURIComponent(id)}/user-input`,
+  { method: 'POST', body },
+)
