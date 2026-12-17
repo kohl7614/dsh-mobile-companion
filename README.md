@@ -31,7 +31,7 @@ node scripts/configure-deployment.mjs --local
 2. **设置** 中出现“手机访问”分区。
 3. 侧边栏出现 **ZCode** 入口。
 
-本机模式下设置会显示“尚未配置公网地址”，iPhone 不能通过公网连接；用于验证插件、ZCode 只读页和本机 API。手机通知需要 HTTPS 公网入口（见下一节）。
+本机模式下设置会显示 DSH 当前广播的地址和不可用原因（通常仍是仅回环地址，iPhone 不能通过公网连接）；用于验证插件、ZCode 只读页和本机 API。手机通知需要 HTTPS 公网入口（见下一节）。
 
 ### 公网 HTTPS（Cloudflare 固定隧道）
 
@@ -48,11 +48,11 @@ node scripts/configure-deployment.mjs dsh.example.com
 node scripts/setup-cloudflare.mjs example.com dsh.example.com
 ```
 
-- 第一个命令把 `cordis.patch.yml` 更新为公网模式：插入插件、将 DSH `web-runtime.publicUrl` 设为 `https://dsh.example.com/`、保留 `surfaceContext` / `openBrowser` / `printUrl`，并把该主机追加到 `connection.trustedHosts`（保留启动参数中的 trusted host）。
+- 第一个命令把 `cordis.patch.yml` 更新为公网模式：插入插件、将 DSH `web-runtime.publicUrl` 设为 `https://dsh.example.com/`、保留 `surfaceContext` / `openBrowser` / `printUrl`，并把该主机追加到 `connection.trustedHosts`（保留启动参数中的 trusted host，以及当前 profile patch 中 `connection` 覆盖里的静态 trusted host）。
 - 第二个命令确认 Cloudflare 登录，创建或复用名为 `dsh-mobile-companion` 的 named tunnel，写入专用 DNS 路由和配置文件，并安装/加载用户级 LaunchAgent，将 `https://dsh.example.com` 指向本机固定桥 `http://127.0.0.1:17861`。
 - 两个命令都是幂等的。修改部署后，需要重新安装或让插件 bundle 重新组合（插件管理工具 `set_bundle` / `set_plugin` 可触发 recompose），使新的 bundle patch 生效。
 - 如果网络访问 Cloudflare API 需要代理，请先让 `cloudflared` 在能访问 Cloudflare 的网络环境中完成登录；登录失败时脚本不会创建隧道或 LaunchAgent。
-- 公网配置会替换 `web-runtime` 和 `connection` 的完整 `config`，脚本已按当前 DSH 版本重述常量字段；升级 DSH 后请先核对这两个字段再重新生成。
+- 公网配置会替换 `web-runtime` 和 `connection` 的完整 `config`，脚本已按当前 DSH 版本重述常量字段；升级 DSH 后请先核对这两个字段再重新生成。profile 自己的 patch 层在 bundle 层之后应用；若其中也有 `connection.trustedHosts`，脚本会提示你把公网主机也加入该层，避免 profile 层覆盖后丢失公网信任。
 
 公众端监听仍由 DSH 自身的 Web 服务处理；本插件只提供固定回环桥和隧道配置，不改变 DSH 的监听地址。
 
@@ -100,7 +100,7 @@ ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌
 - `/mobile/api/*` 始终经过 DSH owner 鉴权；Service Worker 脚本匿名可读但不含个人数据。
 - 桥只监听 `127.0.0.1:17861`；公网流量经 Cloudflare 固定隧道。
 - ZCode 桌面读取使用只读 SQLite 连接；手机任务的 app-server 可能按 ZCode 自身权限修改工作区文件，请通过模式与审批卡控制。
-- Web Push 内容只包含事件类型/任务 id/时间，不包含会话正文；VAPID 密钥与订阅保存在 `~/.dsh/state/dsh-mobile-companion`。
+- Web Push 内容包含会话或任务标题、事件类型、会话或任务 id 和时间，不包含消息正文；VAPID 密钥与订阅保存在 `~/.dsh/state/dsh-mobile-companion`。
 - 插件不把 ZCode 桌面会话内容写入 Harness 会话日志。
 - 通知总开关关闭后，Harness 与 ZCode 提醒都会暂停；手机访问设置也提供 Web Push 的设备级开关。
 

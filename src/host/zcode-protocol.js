@@ -45,11 +45,19 @@ export function createProtocolClient({
   let settled = false
   let exitInfo = null
 
+  function handleStreamError(name, error) {
+    const normalized = error instanceof Error ? error : new Error(String(error))
+    logger.warn?.(`[mobile-companion] ZCode app server ${name} error: ${normalized.message}`)
+    settle({ error: normalized, stderr: stderrText })
+  }
+
   function send(message) {
     if (disposed || settled) return false
     try {
       if (typeof child.stdin.writable !== 'boolean' || !child.stdin.writable) return false
-      child.stdin.write(`${JSON.stringify(message)}\n`)
+      child.stdin.write(`${JSON.stringify(message)}\n`, error => {
+        if (error) handleStreamError('stdin', error)
+      })
       return true
     } catch {
       return false
@@ -159,6 +167,8 @@ export function createProtocolClient({
   }
 
   child.stdout.setEncoding?.('utf8')
+  child.stdin.on?.('error', error => handleStreamError('stdin', error))
+  child.stdout.on?.('error', error => handleStreamError('stdout', error))
   child.stdout.on('data', chunk => {
     buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
     if (buffer.length > MAX_LINE_LENGTH) {
@@ -175,6 +185,7 @@ export function createProtocolClient({
   })
   if (child.stderr) {
     child.stderr.setEncoding?.('utf8')
+    child.stderr.on?.('error', error => handleStreamError('stderr', error))
     child.stderr.on('data', chunk => {
       stderrText += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
       if (stderrText.length > MAX_STDERR_LENGTH) stderrText = stderrText.slice(-MAX_STDERR_LENGTH)

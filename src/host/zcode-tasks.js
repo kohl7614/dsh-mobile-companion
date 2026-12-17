@@ -48,7 +48,10 @@ function truncateMessage(value, limit = 600) {
 
 function friendlyZcodeMessage(error, stage = 'task') {
   const text = truncateMessage(error)
-  if (/Provider Registry 中不存在 Model|Select a model/i.test(text)) {
+  if (/Select a model/i.test(text)) {
+    return 'ZCode 未选定模型。请先在 ZCode Desktop 打开一个任务以继承模型，或在 ZCode 中完成登录后重试。'
+  }
+  if (/Provider Registry 中不存在 Model/i.test(text)) {
     return 'ZCode 无法使用当前账号模型。请先在 Mac 上运行 `zcode login` 完成 ZCode CLI 登录，然后重试。'
   }
   if (/Provider runtime headers|requestProviderRuntimeHeaders|ZCode 账号授权/i.test(text)) {
@@ -478,9 +481,20 @@ export function createTaskManager(options = {}) {
     return normalizeWorkspaces(value)
   }
 
-  function fireNotify(task, status) {
+  function deliverNotify(payload) {
     if (typeof notify !== 'function') return
-    const payload = {
+    try {
+      const result = notify(payload)
+      if (result && typeof result.catch === 'function') {
+        result.catch(error => safeNotifyLogger(logger, error))
+      }
+    } catch (error) {
+      safeNotifyLogger(logger, error)
+    }
+  }
+
+  function fireNotify(task, status) {
+    deliverNotify({
       title: task.title && task.title.trim() ? task.title.trim() : 'ZCode',
       body: status === 'completed' ? 'ZCode 手机任务已完成' : 'ZCode 手机任务出错',
       tag: `zcode-phone-${task.id}`,
@@ -490,15 +504,22 @@ export function createTaskManager(options = {}) {
         status,
         at: Date.now(),
       },
-    }
-    try {
-      const result = notify(payload)
-      if (result && typeof result.catch === 'function') {
-        result.catch(error => safeNotifyLogger(logger, error))
-      }
-    } catch (error) {
-      safeNotifyLogger(logger, error)
-    }
+    })
+  }
+
+  function fireAttention(task, kind) {
+    deliverNotify({
+      title: task.title && task.title.trim() ? task.title.trim() : 'ZCode',
+      body: kind === 'permission' ? 'ZCode 手机任务需要审批' : 'ZCode 手机任务需要你回答',
+      tag: `zcode-phone-${task.id}`,
+      data: {
+        kind: 'zcode-phone',
+        taskId: task.id,
+        status: 'waiting',
+        attention: kind,
+        at: Date.now(),
+      },
+    })
   }
 
   function clearPending(task) {
@@ -668,6 +689,10 @@ export function createTaskManager(options = {}) {
       task.pendingPermissions.push(pending)
       task.status = 'waiting'
       task.updatedAt = Date.now()
+      if (!task.notifiedInteractions.has(requestId)) {
+        task.notifiedInteractions.add(requestId)
+        fireAttention(task, 'permission')
+      }
       return promise
     }
 
@@ -687,6 +712,10 @@ export function createTaskManager(options = {}) {
     task.pendingUserInputs.push(pending)
     task.status = 'waiting'
     task.updatedAt = Date.now()
+    if (!task.notifiedInteractions.has(requestId)) {
+      task.notifiedInteractions.add(requestId)
+      fireAttention(task, 'question')
+    }
     return promise
   }
 
@@ -783,15 +812,17 @@ export function createTaskManager(options = {}) {
         task.turnActive = false
         task.activeTurnId = null
         clearPending(task)
+        const stopped = task.stopRequested
         const reason = event.payload && typeof event.payload.reason === 'string'
           ? event.payload.reason
           : ''
-        task.status = 'error'
-        task.error = reason ? `ZCode 会话已关闭：${reason}` : 'ZCode 会话已关闭。'
-        if (!task.terminalNotified && task.hadTurn) {
+        task.status = stopped ? 'cancelled' : 'error'
+        task.error = stopped ? null : reason ? `ZCode 会话已关闭：${reason}` : 'ZCode 会话已关闭。'
+        if (!stopped && !task.terminalNotified && task.hadTurn) {
           fireNotify(task, 'error')
           task.terminalNotified = true
         }
+        if (stopped) task.terminalNotified = true
         if (task.context) {
           task.context.disposing = true
           try { task.context.client?.dispose?.() } catch { /* Best effort. */ }
@@ -823,14 +854,16 @@ export function createTaskManager(options = {}) {
     task.protocolClosed = true
     task.turnActive = false
     task.activeTurnId = null
-    task.status = 'error'
+    const stopped = task.stopRequested
+    task.status = stopped ? 'cancelled' : 'error'
     const code = info && info.code !== undefined && info.code !== null ? `（exit ${info.code}）` : ''
-    task.error = `ZCode App Server 进程已退出${code}。`
+    task.error = stopped ? null : `ZCode App Server 进程已退出${code}。`
     task.updatedAt = Date.now()
-    if (!task.terminalNotified && (wasActive || task.hadTurn)) {
+    if (!stopped && !task.terminalNotified && (wasActive || task.hadTurn)) {
       fireNotify(task, 'error')
       task.terminalNotified = true
     }
+    if (stopped) task.terminalNotified = true
   }
 
   async function getTask(id) {
@@ -901,6 +934,12 @@ export function createTaskManager(options = {}) {
         logger?.warn?.('ZCode phone model resolution failed', { error: truncateMessage(error) })
       }
     }
+    if (!modelSelection) {
+      throw taskError(
+        'ZCODE_TASK_MODEL_REQUIRED',
+        '未找到可用的 ZCode 模型。请先在 ZCode Desktop 打开一个任务以继承模型，或在 ZCode 中完成登录并选择模型后重试。',
+      )
+    }
 
     let client
     try {
@@ -956,6 +995,7 @@ export function createTaskManager(options = {}) {
         messages: [],
         pendingPermissions: [],
         pendingUserInputs: [],
+        notifiedInteractions: new Set(),
         turnActive: false,
         activeTurnId: null,
         stopRequested: false,
@@ -1009,6 +1049,11 @@ export function createTaskManager(options = {}) {
     task.stopRequested = false
     task.terminalNotified = false
     task.hadTurn = true
+    task.turnActive = true
+    task.activeTurnId = null
+    task.status = 'running'
+    task.error = null
+    task.updatedAt = Date.now()
     const params = {
       sessionId: task.sessionId,
       content,
@@ -1018,15 +1063,14 @@ export function createTaskManager(options = {}) {
       await task.context.client.request('session/send', params, { timeoutMs: REQUEST_TIMEOUT_MS })
     } catch (error) {
       const message = friendlyZcodeMessage(error, 'send')
-      task.turnActive = false
-      task.status = 'error'
-      task.error = message
+      if (task.turnActive) {
+        task.turnActive = false
+        task.status = 'error'
+        task.error = message
+      }
       task.updatedAt = Date.now()
       throw taskError('ZCODE_TASK_BACKEND', message, error)
     }
-    task.status = 'running'
-    task.turnActive = true
-    task.error = null
     task.updatedAt = Date.now()
     return getTask(id)
   }
@@ -1037,12 +1081,16 @@ export function createTaskManager(options = {}) {
     if (task.protocolClosed) throw taskError('ZCODE_TASK_CONFLICT', 'ZCode 会话已结束。')
     if (!task.ready) throw taskError('ZCODE_TASK_CONFLICT', 'ZCode 任务仍在启动。')
     if (!canStopTask(task)) throw taskError('ZCODE_TASK_CONFLICT', '该 ZCode 任务没有在运行。')
+    const previousStopRequested = task.stopRequested
+    task.stopRequested = true
     try {
       await task.context.client.request('session/stop', { sessionId: task.sessionId }, { timeoutMs: REQUEST_TIMEOUT_MS })
     } catch (error) {
+      if (!task.protocolClosed && task.turnActive && !task.terminalNotified) {
+        task.stopRequested = previousStopRequested
+      }
       throw taskError('ZCODE_TASK_BACKEND', friendlyZcodeMessage(error, 'stop'), error)
     }
-    task.stopRequested = true
     task.updatedAt = Date.now()
     return getTask(id)
   }

@@ -88,7 +88,10 @@ function toolBlock(data) {
     : (typeof data.status === 'string' ? data.status : 'unknown')
   const title = typeof state.title === 'string' && state.title ? state.title : null
   const input = toDisplayText(state.input, TOOL_LIMIT)
-  const output = toDisplayText(state.output, TOOL_LIMIT)
+  const outputSource = state.output !== undefined
+    ? state.output
+    : (state.status === 'error' ? state.error : undefined)
+  const output = toDisplayText(outputSource, TOOL_LIMIT)
   const block = { type: 'tool', name, callId, status, title, input: input.text, output: output.text }
   if (input.truncated || output.truncated) block.truncated = true
   return block

@@ -44,6 +44,8 @@ export const styles = `
 .dshmc-ztab[aria-pressed="true"] { background: var(--dsw-alias-label-primary); color: var(--dsw-alias-bg-base); font-weight: 500; }
 .dshmc-ztab:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
 .dshmc-zscroll { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; padding: 2px 0 calc(28px + env(safe-area-inset-bottom, 0px)); overscroll-behavior: contain; }
+.dshmc-zscroll-wrap { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.dshmc-zjump { position: absolute; left: 50%; bottom: 12px; z-index: 1; transform: translateX(-50%); box-shadow: 0 2px 8px color-mix(in srgb, var(--dsw-alias-bg-base) 55%, transparent); }
 .dshmc-ztoolbar { display: flex; align-items: center; justify-content: space-between; flex: none; gap: 12px; margin-bottom: 10px; }
 .dshmc-zbadge { display: inline-flex; align-items: center; min-height: 22px; padding: 1px 9px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 999px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; white-space: nowrap; }
 .dshmc-zstatus { display: inline-flex; align-items: center; flex: none; gap: 5px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; white-space: nowrap; }
@@ -93,6 +95,8 @@ export const styles = `
 .dshmc-zerror-message { font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dshmc-zhint { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }
 .dshmc-zdetail-head { display: flex; flex-direction: column; flex: none; gap: 6px; min-width: 0; padding-top: 4px; padding-bottom: 14px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); }
+.dshmc-zdetail-errors { display: flex; flex: none; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 0 0; }
+.dshmc-zdetail-errors .dshmc-zbanner { margin: 0; }
 .dshmc-zdetail-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dshmc-zback { appearance: none; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin-left: -8px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 20px; cursor: pointer; }
 .dshmc-zback:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
@@ -130,9 +134,9 @@ export const styles = `
 .dshmc-zoption-label { font-size: 13px; line-height: 20px; font-weight: 500; }
 .dshmc-zoption-note { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .dshmc-zoption-deny .dshmc-zoption-label { color: var(--dsw-alias-state-error-primary); }
-.dshmc-zquestion { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 0; border-top: 0.5px solid var(--dsw-alias-border-l1); }
+.dshmc-zquestion { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 10px 0; border: 0; border-top: 0.5px solid var(--dsw-alias-border-l1); }
 .dshmc-zquestion:first-child { padding-top: 0; border-top: 0; }
-.dshmc-zquestion-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dshmc-zquestion-head { display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0; padding: 0; }
 .dshmc-zquestion-title { font-size: 13px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
 .dshmc-zquestion-option { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 8px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 8px; background: var(--dsw-alias-bg-base); }
 .dshmc-zquestion-option input { flex: none; margin: 2px 0 0; accent-color: var(--dsw-alias-brand-primary); }
@@ -146,4 +150,10 @@ export const styles = `
 .dshmc-zcomposer .dshmc-ztextarea { flex: 1; min-height: 40px; max-height: 140px; resize: none; }
 .dshmc-zcomposer .dshmc-button { flex: none; }
 @media (max-width: 767px) { .dshmc-zpage { padding-left: 18px; padding-right: 18px; } .dshmc-ztitle { font-size: 19px; } }
+@media (pointer: coarse) {
+  .dshmc-button, .dshmc-zback, .dshmc-ztab { min-height: 44px; }
+  .dshmc-zoption-button, .dshmc-zquestion-option { min-height: 44px; }
+  .dshmc-switch::before { content: ""; position: absolute; inset: -10px -6px; }
+  .dshmc-zinput, .dshmc-zselect, .dshmc-ztextarea { font-size: 16px; line-height: 24px; }
+}
 `

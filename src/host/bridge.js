@@ -25,6 +25,8 @@ export function createBridge({ targetPort, port = 17861, host = '127.0.0.1', log
   let listening = false
   let actualPort = port
   let lastError
+  let starting = null
+  let stopRequested = false
   const sockets = new Set()
   const upstreams = new Set()
 
@@ -105,8 +107,10 @@ export function createBridge({ targetPort, port = 17861, host = '127.0.0.1', log
 
   async function start() {
     if (server !== null) return actualPort
+    if (starting !== null) return starting
     lastError = undefined
-    await new Promise((resolve, reject) => {
+    stopRequested = false
+    starting = new Promise((resolve, reject) => {
       const next = http.createServer()
       next.on('request', proxyHttp)
       next.on('upgrade', proxyUpgrade)
@@ -123,16 +127,29 @@ export function createBridge({ targetPort, port = 17861, host = '127.0.0.1', log
         else logger.warn?.(`[mobile-companion] bridge error: ${error.message}`)
       })
       next.listen(port, host, () => {
+        if (stopRequested) {
+          next.close(() => resolve())
+          return
+        }
         server = next
         listening = true
         actualPort = next.address().port
         resolve()
       })
     })
-    return actualPort
+    try {
+      await starting
+      return actualPort
+    } finally {
+      starting = null
+    }
   }
 
   async function stop() {
+    stopRequested = true
+    if (starting !== null) {
+      try { await starting } catch {}
+    }
     if (server === null) return
     const closing = server
     server = null

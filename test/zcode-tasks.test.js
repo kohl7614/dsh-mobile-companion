@@ -89,7 +89,7 @@ function fakeProtocolClient(sessionId) {
   return client
 }
 
-function makeHarness({ configureClient, workspaces, available = true } = {}) {
+function makeHarness({ configureClient, workspaces, available = true, resolvedModel = model } = {}) {
   const clients = []
   const notifications = []
   let count = 0
@@ -106,7 +106,7 @@ function makeHarness({ configureClient, workspaces, available = true } = {}) {
       return Promise.resolve({ sent: 1 })
     },
     logger: quietLogger,
-    resolveModel: async () => model,
+    resolveModel: async () => resolvedModel,
     available,
     unavailableReason: available ? null : 'ZCode CLI 不可用',
   })
@@ -148,6 +148,19 @@ test('create subscribes to a phone task and lists it with normalized workspaces'
     assert.deepEqual(await harness.manager.listWorkspaces(), [
       { label: 'Alpha', path: '/tmp/alpha', source: 'dsh' },
     ])
+  } finally {
+    harness.manager.dispose()
+  }
+})
+
+test('create reports a missing inherited model instead of starting without one', async () => {
+  const harness = makeHarness({ resolvedModel: null })
+  try {
+    await assert.rejects(
+      harness.manager.create({ workspacePath: '/tmp/alpha', mode: 'build' }),
+      error => error.code === 'ZCODE_TASK_MODEL_REQUIRED' && /ZCode 模型/.test(error.message),
+    )
+    assert.equal(harness.clients.length, 0)
   } finally {
     harness.manager.dispose()
   }
@@ -281,7 +294,21 @@ test('shows a permission request and only returns the selected server option aft
     assert.equal(permission.toolName, 'bash')
     assert.equal(permission.options.length, 2)
     assert.equal(Object.hasOwn(permission.options[0], 'response'), false)
-    assert.equal(harness.notifications.length, 0)
+    assert.equal(harness.notifications.length, 1)
+    assert.match(harness.notifications[0].body, /审批/)
+    assert.equal(harness.notifications[0].data.status, 'waiting')
+    assert.equal(harness.notifications[0].data.attention, 'permission')
+    const duplicate = client.emitServerRequest({
+      id: 102,
+      method: 'interaction/requestPermission',
+      params: {
+        requestId: 'perm-1',
+        toolName: 'bash',
+        options: [{ optionId: 'allow_once', name: 'Allow', response: { decision: 'allow' } }],
+      },
+    })
+    await assert.rejects(duplicate, /already pending/)
+    assert.equal(harness.notifications.length, 1)
 
     const answered = await harness.manager.answerPermission(id, {
       requestId: 'perm-1',
@@ -319,6 +346,9 @@ test('shows a user-input request and returns the selected action with content', 
     assert.equal(waiting.status, 'waiting')
     assert.equal(waiting.pendingUserInputs.length, 1)
     assert.equal(waiting.pendingUserInputs[0].prompt, 'Pick one')
+    assert.equal(harness.notifications.length, 1)
+    assert.match(harness.notifications[0].body, /回答/)
+    assert.equal(harness.notifications[0].data.attention, 'question')
 
     const answered = await harness.manager.answerUserInput(id, {
       requestId: 'input-1',
@@ -396,8 +426,9 @@ test('marks the task failed and clears pending interactions when the server exit
     assert.equal(failed.canSend, false)
     assert.equal(failed.pendingPermissions.length, 0)
     assert.equal(pendingResolved, false)
-    assert.equal(harness.notifications.length, 1)
-    assert.match(harness.notifications[0].body, /出错/)
+    assert.equal(harness.notifications.length, 2)
+    assert.match(harness.notifications[0].body, /审批/)
+    assert.match(harness.notifications[1].body, /出错/)
     await assert.rejects(
       harness.manager.send(id, 'after exit'),
       error => error.code === 'ZCODE_TASK_CONFLICT',
@@ -422,6 +453,101 @@ test('stops a running task and suppresses the completion notification for a user
     const cancelled = await harness.manager.get(id)
     assert.equal(cancelled.status, 'cancelled')
     assert.equal(cancelled.canSend, true)
+    assert.equal(harness.notifications.length, 0)
+  } finally {
+    harness.manager.dispose()
+  }
+})
+
+test('keeps a user stop silent when the app server closes the session or exits', async () => {
+  for (const ending of ['session', 'process']) {
+    const harness = makeHarness()
+    try {
+      const { id } = await harness.manager.create({ workspacePath: '/tmp/alpha', mode: 'build' })
+      const client = harness.clients[0]
+      await harness.manager.send(id, 'run')
+      client.emitNotification({ type: 'turn.started', turnId: 'turn-1', seq: 1 })
+      await harness.manager.stop(id)
+      if (ending === 'session') {
+        client.emitNotification({ type: 'session.closed', payload: { reason: 'cancelled' }, seq: 2 })
+      } else {
+        client.emitExit({ code: 0, signal: null, stderr: '' })
+      }
+      await tick()
+      const stopped = await harness.manager.get(id)
+      assert.equal(stopped.status, 'cancelled')
+      assert.equal(stopped.error, null)
+      assert.equal(harness.notifications.length, 0)
+    } finally {
+      harness.manager.dispose()
+    }
+  }
+})
+
+test('keeps a terminal turn state when turn events arrive before the send response', async () => {
+  const releases = []
+  const harness = makeHarness({
+    configureClient: client => {
+      const original = client.request.bind(client)
+      client.request = async (method, params, options) => {
+        if (method === 'session/send') {
+          client.requests.push({ method, params, options })
+          await new Promise(resolve => releases.push(resolve))
+          return { accepted: true, sessionId: params.sessionId, stateRevision: 1 }
+        }
+        return original(method, params, options)
+      }
+    },
+  })
+  try {
+    const { id } = await harness.manager.create({ workspacePath: '/tmp/alpha', mode: 'build' })
+    const client = harness.clients[0]
+    const sending = harness.manager.send(id, 'fast')
+    await tick()
+    assert.equal(releases.length, 1)
+    client.emitNotification({ type: 'turn.started', turnId: 'turn-1', seq: 1 })
+    client.emitNotification({ type: 'turn.completed', turnId: 'turn-1', seq: 2, payload: { resultType: 'success' } })
+    releases.shift()()
+    await sending
+    const finished = await harness.manager.get(id)
+    assert.equal(finished.status, 'completed')
+    assert.equal(finished.canSend, true)
+    assert.equal(harness.notifications.length, 1)
+    assert.match(harness.notifications[0].body, /完成/)
+  } finally {
+    harness.manager.dispose()
+  }
+})
+
+test('applies a user stop even when turn completion arrives before the stop response', async () => {
+  const releases = []
+  const harness = makeHarness({
+    configureClient: client => {
+      const original = client.request.bind(client)
+      client.request = async (method, params, options) => {
+        if (method === 'session/stop') {
+          client.requests.push({ method, params, options })
+          await new Promise(resolve => releases.push(resolve))
+          return {}
+        }
+        return original(method, params, options)
+      }
+    },
+  })
+  try {
+    const { id } = await harness.manager.create({ workspacePath: '/tmp/alpha', mode: 'build' })
+    const client = harness.clients[0]
+    await harness.manager.send(id, 'long task')
+    client.emitNotification({ type: 'turn.started', turnId: 'turn-1', seq: 1 })
+    const stopping = harness.manager.stop(id)
+    await tick()
+    assert.equal(releases.length, 1)
+    client.emitNotification({ type: 'turn.completed', turnId: 'turn-1', seq: 2, payload: { resultType: 'success' } })
+    releases.shift()()
+    await stopping
+    const stopped = await harness.manager.get(id)
+    assert.equal(stopped.status, 'cancelled')
+    assert.equal(stopped.canSend, true)
     assert.equal(harness.notifications.length, 0)
   } finally {
     harness.manager.dispose()

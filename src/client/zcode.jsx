@@ -65,8 +65,10 @@ function statusLabel(status, t) {
   if (status === 'pending') return t('zcode.status.pending')
   if (status === 'idle' || !status) return t('zcode.status.idle')
   if (waitingStatus(status)) return t('zcode.status.waiting')
-  if (status === 'unknown') return t('zcode.status.unknown')
-  return String(status)
+  if (status === 'success' || status === 'done') return t('zcode.status.completed')
+  if (status === 'failed' || status === 'failure') return t('zcode.status.error')
+  if (status === 'active' || status === 'in_progress') return t('zcode.status.running')
+  return t('zcode.status.unknown')
 }
 
 function statusClass(status) {
@@ -77,7 +79,17 @@ function statusClass(status) {
   if (status === 'pending') return 'dshmc-zstatus-waiting'
   if (status === 'idle' || !status) return 'dshmc-zstatus-idle'
   if (waitingStatus(status)) return 'dshmc-zstatus-waiting'
+  if (status === 'success' || status === 'done') return 'dshmc-zstatus-completed'
+  if (status === 'failed' || status === 'failure') return 'dshmc-zstatus-error'
+  if (status === 'active' || status === 'in_progress') return 'dshmc-zstatus-running'
   return 'dshmc-zstatus-unknown'
+}
+
+function riskLabel(value, t) {
+  if (value === 'low') return t('zcode.risk.low')
+  if (value === 'medium') return t('zcode.risk.medium')
+  if (value === 'high') return t('zcode.risk.high')
+  return value || ''
 }
 
 function roleLabel(role, t) {
@@ -189,9 +201,78 @@ function useResource(active, fetcher) {
   return { state, refresh }
 }
 
+function messagesSignature(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) return '0'
+  const last = messages[messages.length - 1]
+  const blocks = Array.isArray(last?.blocks) ? last.blocks : []
+  let size = 0
+  for (const block of blocks) {
+    if (typeof block.text === 'string') size += block.text.length
+    if (typeof block.output === 'string') size += block.output.length
+    if (typeof block.message === 'string') size += block.message.length
+    if (typeof block.input === 'string') size += block.input.length
+  }
+  return `${messages.length}:${last?.id || ''}:${blocks.length}:${size}`
+}
+
+function useFollowLatest(active, signature, pendingKey) {
+  const scrollerRef = React.useRef(null)
+  const pinned = React.useRef(true)
+  const lastSignature = React.useRef(null)
+  const lastPending = React.useRef(null)
+  const [showJump, setShowJump] = React.useState(false)
+
+  const jumpToLatest = React.useCallback(() => {
+    const element = scrollerRef.current
+    if (!element) return
+    element.scrollTop = element.scrollHeight
+    pinned.current = true
+    setShowJump(false)
+  }, [])
+
+  const onScroll = React.useCallback(() => {
+    const element = scrollerRef.current
+    if (!element) return
+    const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight <= 80
+    pinned.current = atBottom
+    if (atBottom) setShowJump(false)
+  }, [])
+
+  React.useEffect(() => {
+    if (!active) return
+    const element = scrollerRef.current
+    if (!element) return
+    if (pendingKey !== lastPending.current) {
+      lastPending.current = pendingKey
+      if (pendingKey) {
+        element.scrollTop = 0
+        pinned.current = false
+        setShowJump(false)
+        lastSignature.current = signature
+        return
+      }
+      pinned.current = true
+    }
+    if (signature !== lastSignature.current) {
+      if (lastSignature.current === null || pinned.current) {
+        element.scrollTop = element.scrollHeight
+        setShowJump(false)
+      } else {
+        setShowJump(true)
+      }
+      lastSignature.current = signature
+    }
+  }, [active, signature, pendingKey])
+
+  return { scrollerRef, onScroll, showJump, jumpToLatest }
+}
+
 function StateBlock({ text, error = false, action, onAction }) {
   return (
-    <div className={`dshmc-zstate${error ? ' dshmc-error' : ''}`}>
+    <div
+      className={`dshmc-zstate${error ? ' dshmc-error' : ''}`}
+      role={error ? 'alert' : 'status'}
+    >
       <p>{text}</p>
       {action ? (
         <button className="dshmc-button dshmc-button-outline" type="button" onClick={onAction}>
@@ -227,6 +308,7 @@ function DesktopList({ active, t, onOpen }) {
           {t('zcode.refresh')}
         </button>
       </div>
+      <p className="dshmc-zhint dshmc-zphone-notice">{t('zcode.desktopNotice')}</p>
       {state.phase === 'loading' ? <StateBlock text={t('zcode.loading')} /> : null}
       {state.phase === 'error' ? (
         <StateBlock
@@ -348,10 +430,10 @@ function Message({ message, t }) {
   )
 }
 
-function InputDetails({ text, label }) {
+function InputDetails({ text, label, open = false }) {
   if (text === null || text === undefined || text === '') return null
   return (
-    <details className="dshmc-ztool-detail">
+    <details className="dshmc-ztool-detail" open={open}>
       <summary>{label}</summary>
       <pre className="dshmc-ztool-pre">{text}</pre>
     </details>
@@ -367,10 +449,14 @@ function PermissionCard({ permission, t, busy, submitting, onAnswer }) {
           <span className="dshmc-zcard-kicker">{t('zcode.permission.title')}</span>
           <h2 className="dshmc-zcard-title">{permission.toolName || t('zcode.tool.fallback')}</h2>
         </div>
-        {permission.riskLevel ? <span className="dshmc-zbadge">{permission.riskLevel}</span> : null}
+        {permission.riskLevel ? (
+          <span className="dshmc-zbadge">
+            {`${t('zcode.permission.risk')}: ${riskLabel(permission.riskLevel, t)}`}
+          </span>
+        ) : null}
       </div>
       {permission.reason ? <p className="dshmc-zcard-text">{permission.reason}</p> : null}
-      <InputDetails text={permission.input} label={t('zcode.permission.input')} />
+      <InputDetails text={permission.input} label={t('zcode.permission.input')} open />
       <div className="dshmc-zoptions">
         {options.map(option => (
           <button
@@ -421,6 +507,7 @@ function PlanApprovalCard({ pending, t, busy, submitting, onAnswer }) {
       </div>
       {pending.prompt ? <p className="dshmc-zcard-text">{pending.prompt}</p> : null}
       <p className="dshmc-zcard-text">{questionText}</p>
+      <p className="dshmc-zhint">{t('zcode.input.planHint')}</p>
       <InputDetails text={pending.input} label={t('zcode.permission.input')} />
       <div className="dshmc-zcard-actions">
         <button type="button" className="dshmc-button dshmc-button-filled" disabled={busy} onClick={approve}>
@@ -454,7 +541,7 @@ function PlanApprovalCard({ pending, t, busy, submitting, onAnswer }) {
           </button>
         </div>
       </div>
-      {localError ? <p className="dshmc-zerrnote">{localError}</p> : null}
+      {localError ? <p className="dshmc-zerrnote" role="alert">{localError}</p> : null}
       {submitting ? <p className="dshmc-zhint">{t('zcode.input.submitting')}</p> : null}
     </section>
   )
@@ -532,11 +619,15 @@ function QuestionInputCard({ pending, t, busy, submitting, onAnswer }) {
           const options = Array.isArray(question.options) ? question.options : []
           const selectedValue = selected[index]
           return (
-            <div className="dshmc-zquestion" key={`${question.question || 'question'}-${index}`}>
-              <div className="dshmc-zquestion-head">
+            <fieldset
+              className="dshmc-zquestion"
+              key={`${question.question || 'question'}-${index}`}
+              aria-required="true"
+            >
+              <legend className="dshmc-zquestion-head">
                 {question.header ? <span className="dshmc-zcard-kicker">{question.header}</span> : null}
                 <span className="dshmc-zquestion-title">{question.question || ''}</span>
-              </div>
+              </legend>
               {options.map((option, optionIndex) => {
                 const value = option.value ?? option.label ?? ''
                 const checked = multi
@@ -578,13 +669,13 @@ function QuestionInputCard({ pending, t, busy, submitting, onAnswer }) {
                 disabled={busy}
                 onChange={event => setOtherValue(index, event.target.value, multi)}
                 placeholder={t('zcode.input.other')}
-                aria-label={t('zcode.input.other')}
+                aria-label={`${t('zcode.input.other')}: ${question.question || t('zcode.input.title')}`}
               />
-            </div>
+            </fieldset>
           )
         })}
       </div>
-      {localError ? <p className="dshmc-zerrnote">{localError}</p> : null}
+      {localError ? <p className="dshmc-zerrnote" role="alert">{localError}</p> : null}
       <div className="dshmc-zcard-actions">
         <button type="button" className="dshmc-button dshmc-button-filled" disabled={busy} onClick={submit}>
           {submitting ? t('zcode.input.submitting') : t('zcode.input.submit')}
@@ -650,7 +741,7 @@ function McpInputCard({ pending, t, busy, submitting, onAnswer }) {
           rows={4}
         />
       </div>
-      {localError ? <p className="dshmc-zerrnote">{localError}</p> : null}
+      {localError ? <p className="dshmc-zerrnote" role="alert">{localError}</p> : null}
       <div className="dshmc-zcard-actions">
         <button type="button" className="dshmc-button dshmc-button-filled" disabled={busy} onClick={submit}>
           {submitting ? t('zcode.input.submitting') : t('zcode.input.submit')}
@@ -706,7 +797,7 @@ function GenericInputCard({ pending, t, busy, submitting, onAnswer }) {
           rows={3}
         />
       </div>
-      {localError ? <p className="dshmc-zerrnote">{localError}</p> : null}
+      {localError ? <p className="dshmc-zerrnote" role="alert">{localError}</p> : null}
       <div className="dshmc-zcard-actions">
         <button type="button" className="dshmc-button dshmc-button-filled" disabled={busy} onClick={submit}>
           {submitting ? t('zcode.input.submitting') : t('zcode.input.submit')}
@@ -781,6 +872,7 @@ function DesktopDetail({ id, active, t, onBack }) {
   const unavailable = data?.available === false
   const title = task?.title || t('zcode.detailFallback')
   const messages = Array.isArray(task?.messages) ? task.messages : []
+  const follow = useFollowLatest(active, messagesSignature(messages), '')
 
   return (
     <>
@@ -817,7 +909,8 @@ function DesktopDetail({ id, active, t, onBack }) {
           </>
         ) : null}
       </header>
-      <div className="dshmc-zscroll">
+      <div className="dshmc-zscroll-wrap">
+        <div className="dshmc-zscroll" ref={follow.scrollerRef} onScroll={follow.onScroll}>
         {state.phase === 'loading' ? <StateBlock text={t('zcode.loadingDetail')} /> : null}
         {state.phase === 'error' ? (
           <StateBlock
@@ -844,6 +937,16 @@ function DesktopDetail({ id, active, t, onBack }) {
               </div>
             )}
           </>
+        ) : null}
+        </div>
+        {follow.showJump ? (
+          <button
+            type="button"
+            className="dshmc-button dshmc-button-filled dshmc-zjump"
+            onClick={follow.jumpToLatest}
+          >
+            {t('zcode.jumpLatest')}
+          </button>
         ) : null}
       </div>
     </>
@@ -965,7 +1068,7 @@ function NewPhoneTask({ active, t, onBack, onCreated }) {
       } catch (sendFailure) {
         sendError = sendFailure?.message || t('zcode.phone.actionFailed')
       }
-      onCreated(task.id, sendError)
+      onCreated(task.id, sendError, sendError ? content : '')
     } catch (failure) {
       setError(failure?.message || t('zcode.newTask.createFailed'))
       setBusy(false)
@@ -1056,6 +1159,7 @@ function NewPhoneTask({ active, t, onBack, onCreated }) {
                   <option key={value} value={value}>{modeLabel(value, t)}</option>
                 ))}
               </select>
+              <p className="dshmc-zhint">{t('zcode.newTask.modeHint')}</p>
             </div>
             <div className="dshmc-zfield">
               <label className="dshmc-zlabel" htmlFor="dshmc-new-content">{t('zcode.newTask.content')}</label>
@@ -1083,13 +1187,15 @@ function NewPhoneTask({ active, t, onBack, onCreated }) {
   )
 }
 
-function PhoneTaskDetail({ id, active, t, onBack, initialError }) {
+function PhoneTaskDetail({ id, active, t, onBack, initialError, initialDraft }) {
   const fetcher = React.useCallback(signal => getZcodePhoneTask(id, signal), [id])
   const { state, refresh } = usePolling(active, fetcher)
   const data = state.data
   const task = data?.available ? data.task : null
   const unavailable = data?.available === false
-  const [draft, setDraft] = React.useState('')
+  const [draft, setDraft] = React.useState(initialDraft || '')
+  const [firstDraftPending, setFirstDraftPending] = React.useState(Boolean(initialDraft))
+  const composerRef = React.useRef(null)
   const [busy, setBusy] = React.useState(null)
   const [sendError, setSendError] = React.useState(initialError || null)
   const [actionError, setActionError] = React.useState(null)
@@ -1148,6 +1254,7 @@ function PhoneTaskDetail({ id, active, t, onBack, initialError }) {
     try {
       await sendZcodePhoneInput(id, draft)
       setDraft('')
+      setFirstDraftPending(false)
       refresh()
     } catch (failure) {
       setSendError(failure?.message || t('zcode.phone.actionFailed'))
@@ -1167,6 +1274,18 @@ function PhoneTaskDetail({ id, active, t, onBack, initialError }) {
   const messages = Array.isArray(task?.messages) ? task.messages : []
   const pendingPermissions = Array.isArray(task?.pendingPermissions) ? task.pendingPermissions : []
   const pendingUserInputs = Array.isArray(task?.pendingUserInputs) ? task.pendingUserInputs : []
+  const pendingKey = [
+    ...pendingPermissions.map(item => item.requestId),
+    ...pendingUserInputs.map(item => item.requestId),
+  ].join('|')
+  const follow = useFollowLatest(active, messagesSignature(messages), pendingKey)
+
+  React.useEffect(() => {
+    const element = composerRef.current
+    if (!element) return
+    element.style.height = 'auto'
+    element.style.height = `${Math.min(element.scrollHeight, 140)}px`
+  }, [draft])
 
   return (
     <>
@@ -1215,7 +1334,18 @@ function PhoneTaskDetail({ id, active, t, onBack, initialError }) {
           </>
         ) : null}
       </header>
-      <div className="dshmc-zscroll">
+      {task && (task.error || task.syncError || actionError || (state.phase === 'ready' && state.error)) ? (
+        <div className="dshmc-zdetail-errors">
+          {task.error ? <p className="dshmc-zbanner" role="alert">{task.error}</p> : null}
+          {task.syncError ? <p className="dshmc-zbanner" role="alert">{task.syncError}</p> : null}
+          {actionError ? <p className="dshmc-zbanner" role="alert">{actionError}</p> : null}
+          {state.phase === 'ready' && state.error ? (
+            <p className="dshmc-zbanner">{t('zcode.refreshFailed')}</p>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="dshmc-zscroll-wrap">
+        <div className="dshmc-zscroll" ref={follow.scrollerRef} onScroll={follow.onScroll}>
         {state.phase === 'loading' ? <StateBlock text={t('zcode.phone.loadingDetail')} /> : null}
         {state.phase === 'error' ? (
           <StateBlock
@@ -1225,17 +1355,11 @@ function PhoneTaskDetail({ id, active, t, onBack, initialError }) {
             onAction={refresh}
           />
         ) : null}
-        {state.phase === 'ready' && state.error ? (
-          <p className="dshmc-zbanner">{t('zcode.refreshFailed')}</p>
-        ) : null}
         {state.phase === 'ready' && unavailable ? (
           <StateBlock text={data?.error || t('zcode.phoneUnavailable')} />
         ) : null}
         {state.phase === 'ready' && task ? (
           <>
-            {task.error ? <p className="dshmc-zbanner" role="alert">{task.error}</p> : null}
-            {task.syncError ? <p className="dshmc-zbanner" role="alert">{task.syncError}</p> : null}
-            {actionError ? <p className="dshmc-zbanner" role="alert">{actionError}</p> : null}
             {pendingPermissions.map(permission => (
               <PermissionCard
                 key={permission.requestId}
@@ -1266,12 +1390,26 @@ function PhoneTaskDetail({ id, active, t, onBack, initialError }) {
             ) : null}
           </>
         ) : null}
+        </div>
+        {follow.showJump ? (
+          <button
+            type="button"
+            className="dshmc-button dshmc-button-filled dshmc-zjump"
+            onClick={follow.jumpToLatest}
+          >
+            {t('zcode.jumpLatest')}
+          </button>
+        ) : null}
       </div>
       {task ? (
         <form className="dshmc-zcomposer" onSubmit={sendMessage}>
+          {firstDraftPending ? (
+            <p className="dshmc-note dshmc-warn">{t('zcode.phone.firstMessageNotSent')}</p>
+          ) : null}
           {sendError ? <p className="dshmc-zbanner" role="alert">{sendError}</p> : null}
           <div className="dshmc-zcomposer-row">
             <textarea
+              ref={composerRef}
               className="dshmc-ztextarea"
               value={draft}
               disabled={!task.canSend || busy !== null}
@@ -1303,11 +1441,13 @@ export function ZCodePage({ locale, panelInfo }) {
   const [phoneId, setPhoneId] = React.useState(null)
   const [creating, setCreating] = React.useState(false)
   const [phoneFlash, setPhoneFlash] = React.useState(null)
+  const [phoneDraft, setPhoneDraft] = React.useState('')
 
   function openNewTask() {
     setSelectedId(null)
     setPhoneId(null)
     setPhoneFlash(null)
+    setPhoneDraft('')
     setTab('phone')
     setCreating(true)
   }
@@ -1316,13 +1456,15 @@ export function ZCodePage({ locale, panelInfo }) {
     setSelectedId(null)
     setCreating(false)
     setPhoneFlash(null)
+    setPhoneDraft('')
     setPhoneId(id)
     setTab('phone')
   }
 
-  function handleCreated(id, sendError) {
+  function handleCreated(id, sendError, draft) {
     setCreating(false)
     setPhoneFlash(typeof sendError === 'string' && sendError ? sendError : null)
+    setPhoneDraft(typeof draft === 'string' ? draft : '')
     setPhoneId(id)
     setTab('phone')
   }
@@ -1330,6 +1472,7 @@ export function ZCodePage({ locale, panelInfo }) {
   function closePhoneTask() {
     setPhoneId(null)
     setPhoneFlash(null)
+    setPhoneDraft('')
     setTab('phone')
   }
 
@@ -1352,6 +1495,7 @@ export function ZCodePage({ locale, panelInfo }) {
             t={t}
             onBack={closePhoneTask}
             initialError={phoneFlash}
+            initialDraft={phoneDraft}
           />
         ) : creating ? (
           <NewPhoneTask

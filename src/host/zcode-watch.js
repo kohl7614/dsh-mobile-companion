@@ -12,6 +12,7 @@ function isWaiting(status) {
 function bodyFor(status) {
   if (status === 'completed') return 'ZCode 任务已完成'
   if (status === 'error') return 'ZCode 任务出错'
+  if (isWaiting(status)) return 'ZCode 任务等待处理，请在 ZCode Desktop 或官方远程控制中处理'
   return 'ZCode 任务等待处理'
 }
 

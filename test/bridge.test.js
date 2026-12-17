@@ -125,3 +125,11 @@ test('upgrade bridge preserves headers and is bidirectional', { timeout: 8000 },
     await close(target)
   }
 })
+
+test('stop during start closes the pending listener', async () => {
+  const bridge = createBridge({ targetPort: () => 1, port: 0 })
+  const starting = bridge.start()
+  await bridge.stop()
+  await starting
+  assert.equal(bridge.status().listening, false)
+})

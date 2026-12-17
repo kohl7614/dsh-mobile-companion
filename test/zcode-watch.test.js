@@ -64,7 +64,7 @@ test('watcher handles waiting states and later completion', async (t) => {
   tasks = [{ ...tasks[0], status: 'waiting' }]
   await watcher.pollOnce()
   assert.equal(calls.length, 1)
-  assert.equal(calls[0].body, 'ZCode 任务等待处理')
+  assert.match(calls[0].body, /等待处理.*ZCode Desktop.*官方远程控制/)
 
   await watcher.pollOnce()
   assert.equal(calls.length, 1)

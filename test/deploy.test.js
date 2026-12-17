@@ -3,7 +3,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildDeploymentPatch, buildLocalPatch, normalizePublicHost } from '../scripts/configure-deployment.mjs'
+import {
+  buildDeploymentPatch,
+  buildLocalPatch,
+  extractConnectionTrustedHosts,
+  normalizePublicHost,
+} from '../scripts/configure-deployment.mjs'
 import {
   renderCloudflaredConfig,
   renderLaunchAgent,
@@ -44,6 +49,48 @@ test('public deployment keeps DSH web runtime constants and trusts the public ho
   assert.match(patch, /"example\.com"/)
   assert.match(patch, /ctx\.webStartup\.trustedHosts/)
   assert.ok(!patch.includes('/Users/'))
+})
+
+test('public deployment merges existing profile trusted hosts into the connection expression', () => {
+  const patch = buildDeploymentPatch('new.example.com', {
+    profileTrustedHosts: ['old.example.com', 'localhost:4000'],
+  })
+  assert.match(
+    patch,
+    /trustedHosts: !!js '\["new\.example\.com", "old\.example\.com", "localhost:4000", \.\.\.\(ctx\.webStartup\.trustedHosts \?\? \[\]\)\]'/,
+  )
+})
+
+test('reads static trusted hosts from a profile connection override', () => {
+  const source = [
+    '- id: locale',
+    '  name: "@deepseek-ai/dsh-client-locale"',
+    '  config:',
+    '    preference: zh',
+    '- id: connection',
+    '  name: "@deepseek-ai/dsh-client-connection"',
+    '  config:',
+    '    trustedHosts:',
+    '      - existing.example.com',
+    '      - "quoted.example.com"',
+  ].join('\n')
+  const parsed = extractConnectionTrustedHosts(source)
+  assert.equal(parsed.found, true)
+  assert.equal(parsed.dynamic, false)
+  assert.deepEqual(parsed.hosts, ['existing.example.com', 'quoted.example.com'])
+})
+
+test('flags a dynamic profile trusted-host expression instead of guessing', () => {
+  const source = [
+    '- id: connection',
+    '  name: "@deepseek-ai/dsh-client-connection"',
+    '  config:',
+    "    trustedHosts: !!js '[...(ctx.webStartup.trustedHosts ?? []), \"old.example.com\"]'",
+  ].join('\n')
+  const parsed = extractConnectionTrustedHosts(source)
+  assert.equal(parsed.found, true)
+  assert.equal(parsed.dynamic, true)
+  assert.deepEqual(parsed.hosts, [])
 })
 
 test('local deployment adds the plugin row without changing the DSH public URL', () => {

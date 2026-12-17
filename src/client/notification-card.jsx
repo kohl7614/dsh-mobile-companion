@@ -16,6 +16,7 @@ function enableErrorKey(error) {
 
 export function NotificationCard({ t, notifier, onToggleNotifier, saving }) {
   const desktop = isDesktopPage()
+  const notifierOn = notifier !== false
   const [state, setState] = React.useState({ phase: 'loading' })
   const [busy, setBusy] = React.useState(null)
   const [message, setMessage] = React.useState(null)
@@ -141,22 +142,25 @@ export function NotificationCard({ t, notifier, onToggleNotifier, saving }) {
   } else if (state.permission === 'denied') {
     content = <p className="dshmc-note">{t('push.denied')}</p>
   } else {
-    const canDeliver = state.permission === 'granted' && state.subscribed && state.keyMatches
+    const deviceReady = state.permission === 'granted' && state.subscribed && state.keyMatches
+    const canDeliver = deviceReady && notifierOn
     const needsRefresh = state.permission === 'granted' && state.subscribed && !state.keyMatches
-    const statusText = canDeliver
-      ? t('push.enabled')
-      : needsRefresh ? t('push.needsRefresh') : t('push.notSubscribed')
+    const statusText = !notifierOn
+      ? t('push.masterOff')
+      : canDeliver ? t('push.enabled') : needsRefresh ? t('push.needsRefresh') : t('push.notSubscribed')
     content = (
       <>
-        <p className={`dshmc-note${canDeliver ? ' dshmc-success' : ''}`}>{statusText}</p>
+        <p className={`dshmc-note${canDeliver ? ' dshmc-success' : !notifierOn ? ' dshmc-warn' : ''}`}>
+          {statusText}
+        </p>
         <div className="dshmc-row">
-          {canDeliver ? (
+          {deviceReady ? (
             <>
               <button
                 className="dshmc-button dshmc-button-outline"
                 type="button"
                 onClick={onTest}
-                disabled={busy !== null}
+                disabled={busy !== null || !notifierOn}
               >
                 {busy === 'test' ? t('push.testing') : t('push.test')}
               </button>

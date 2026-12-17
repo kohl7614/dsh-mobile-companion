@@ -128,7 +128,7 @@ function createFixture(t) {
     state: {
       status: 'error',
       input: { path: 'a.txt' },
-      output: 'Permission denied',
+      error: 'Permission denied',
       title: 'Edit file',
     },
   })
@@ -256,6 +256,29 @@ test('normalizeTranscript groups, sorts, and safely ignores unusable parts', () 
     blocks: [{ type: 'text', text: 'A' }],
   })
   assert.deepEqual(normalized[1].blocks.map(block => block.type), ['reasoning', 'text'])
+})
+
+test('normalizeTranscript reads state.error for failed tools that have no output', () => {
+  const messages = [
+    { id: 'm', sequence: 0, time_created: 100, data: JSON.stringify({ role: 'assistant' }) },
+  ]
+  const parts = [
+    {
+      id: 'p',
+      message_id: 'm',
+      sequence: 0,
+      data: JSON.stringify({
+        type: 'tool',
+        callID: 'call_1',
+        tool: 'bash',
+        state: { status: 'error', input: { command: 'ls' }, error: 'EACCES: permission denied' },
+      }),
+    },
+  ]
+  const [message] = normalizeTranscript(messages, parts)
+  const tool = message.blocks.find(block => block.type === 'tool')
+  assert.equal(tool.status, 'error')
+  assert.equal(tool.output, 'EACCES: permission denied')
 })
 
 test('available is false when ZCode data is absent and read paths do not write the databases', (t) => {

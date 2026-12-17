@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { createProtocolClient } from '../src/host/zcode-protocol.js'
@@ -214,5 +215,25 @@ test('malformed stdout lines do not break later protocol messages', async () => 
     assert.equal(notifications[0].params.type, 'turn.completed')
   } finally {
     client.dispose()
+  }
+})
+
+test('a closed child stdin is reported without an unhandled stream error', async () => {
+  const child = spawn(
+    process.execPath,
+    ['-e', 'process.stdin.destroy(); setTimeout(() => process.exit(0), 400)'],
+    { stdio: ['pipe', 'pipe', 'pipe'] },
+  )
+  const client = createProtocolClient({
+    spawnChild: () => child,
+    logger: quietLogger,
+    requestTimeoutMs: 1000,
+  })
+  try {
+    await new Promise(resolve => setTimeout(resolve, 100))
+    await assert.rejects(client.request('session/create', {}), /ZCode app server/)
+  } finally {
+    client.dispose()
+    child.kill('SIGKILL')
   }
 })

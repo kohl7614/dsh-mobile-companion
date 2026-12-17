@@ -57,14 +57,12 @@ export function MobileCompanionSettings({ remote, locale }) {
 
   const [deployment, setDeployment] = React.useState(null)
   const [deploymentPhase, setDeploymentPhase] = React.useState('loading')
-  const [deploymentError, setDeploymentError] = React.useState(false)
   const [refreshToken, setRefreshToken] = React.useState(0)
   const available = deploymentPhase === 'ready' && deployment?.availability === 'available'
 
   React.useEffect(() => {
     let alive = true
     setDeploymentPhase('loading')
-    setDeploymentError(false)
     ;(async () => {
       try {
         const result = resultOf(await remote.status(null))
@@ -74,19 +72,42 @@ export function MobileCompanionSettings({ remote, locale }) {
           setDeploymentPhase('ready')
         } else {
           setDeploymentPhase('error')
-          setDeploymentError(true)
         }
       } catch {
         if (alive) {
           setDeploymentPhase('error')
-          setDeploymentError(true)
         }
       }
     })()
     return () => { alive = false }
   }, [remote, refreshToken])
 
+  const [loginUrl, setLoginUrl] = React.useState(null)
+  const loginUrlRef = React.useRef(null)
+  React.useEffect(() => {
+    let alive = true
+    if (!available || deployment?.loginUrlAllowed === false) {
+      setLoginUrl(null)
+      loginUrlRef.current = null
+      return undefined
+    }
+    ;(async () => {
+      try {
+        const result = resultOf(await remote.loginUrl())
+        if (alive && result.ok) {
+          setLoginUrl(result.value)
+          loginUrlRef.current = result.value
+        }
+      } catch {
+        // The copy action can retry on demand.
+      }
+    })()
+    return () => { alive = false }
+  }, [available, deployment?.loginUrlAllowed, remote])
+
   const [ticket, setTicket] = React.useState(null)
+  const [ticketState, setTicketState] = React.useState(null)
+  const [cancelError, setCancelError] = React.useState(false)
   const [creating, setCreating] = React.useState(false)
   const [createError, setCreateError] = React.useState(false)
   const ticketIdRef = React.useRef(null)
@@ -102,6 +123,7 @@ export function MobileCompanionSettings({ remote, locale }) {
     if (available) return
     const id = ticketIdRef.current
     setTicket(null)
+    setTicketState(null)
     ticketIdRef.current = null
     if (id !== null && id !== undefined) {
       void Promise.resolve(remote.cancel(id)).catch(() => {})
@@ -111,6 +133,7 @@ export function MobileCompanionSettings({ remote, locale }) {
   async function createTicket() {
     if (!available || creating) return
     setCreateError(false)
+    setTicketState(null)
     setCreating(true)
     try {
       const result = resultOf(await remote.create())
@@ -124,6 +147,36 @@ export function MobileCompanionSettings({ remote, locale }) {
     }
   }
 
+  React.useEffect(() => {
+    if (!ticket || !available) return undefined
+    let alive = true
+    let timer = null
+    let interval = DEFAULT_POLL_MS
+    async function poll() {
+      try {
+        const result = resultOf(await remote.status(ticket.id))
+        if (!alive) return
+        if (result.ok) {
+          const value = result.value
+          if (Number.isFinite(value?.pollIntervalMs)) interval = Math.max(500, value.pollIntervalMs)
+          if (value?.ticket && value.ticket !== 'pending') {
+            setTicketState(value.ticket)
+            setTicket(null)
+            return
+          }
+        }
+      } catch {
+        // The countdown remains usable; the next poll can recover.
+      }
+      if (alive) timer = setTimeout(poll, interval)
+    }
+    void poll()
+    return () => {
+      alive = false
+      if (timer !== null) clearTimeout(timer)
+    }
+  }, [ticket, available, remote])
+
   const [remaining, setRemaining] = React.useState(0)
   React.useEffect(() => {
     if (!ticket) {
@@ -136,6 +189,7 @@ export function MobileCompanionSettings({ remote, locale }) {
       const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
       setRemaining(left)
       if (left <= 0) {
+        setTicketState('expired')
         setTicket(current => (current?.id === ticketId ? null : current))
       }
     }
@@ -143,6 +197,22 @@ export function MobileCompanionSettings({ remote, locale }) {
     const timer = setInterval(tick, 500)
     return () => clearInterval(timer)
   }, [ticket])
+
+  async function cancelTicket() {
+    if (!ticket) return
+    setCancelError(false)
+    try {
+      const result = resultOf(await remote.cancel(ticket.id))
+      if (!mounted.current) return
+      setTicketState(result.ok ? result.value : 'cancelled')
+    } catch {
+      if (mounted.current) {
+        setCancelError(true)
+        return
+      }
+    }
+    if (mounted.current) setTicket(null)
+  }
 
   const [copyState, setCopyState] = React.useState('idle')
   const [copyError, setCopyError] = React.useState(false)
@@ -156,14 +226,20 @@ export function MobileCompanionSettings({ remote, locale }) {
     setCopyError(false)
     setCopyState('working')
     try {
-      const result = resultOf(await remote.loginUrl())
-      if (!mounted.current) return
-      if (!result.ok) {
-        setCopyState('idle')
-        setCopyError(true)
-        return
+      let value = loginUrlRef.current
+      if (!value) {
+        const result = resultOf(await remote.loginUrl())
+        if (!mounted.current) return
+        if (!result.ok) {
+          setCopyState('idle')
+          setCopyError(true)
+          return
+        }
+        value = result.value
+        loginUrlRef.current = value
+        setLoginUrl(value)
       }
-      const copied = await copyText(result.value)
+      const copied = await copyText(value)
       if (!mounted.current) return
       if (!copied) {
         setCopyState('idle')
@@ -196,23 +272,25 @@ export function MobileCompanionSettings({ remote, locale }) {
     setPairing(current => ({ ...current, phase: 'loading', error: false }))
 
     async function poll() {
-      try {
-        const result = resultOf(await remote.pairingRequests(controller.signal))
-        if (!alive) return
-        if (result.ok) {
-          const value = result.value
-          setPairing({
-            phase: 'ready',
-            requests: Array.isArray(value?.requests) ? value.requests : [],
-            error: false,
-          })
-          if (Number.isFinite(value?.pollIntervalMs)) interval = Math.max(1000, value.pollIntervalMs)
-        } else if (!controller.signal.aborted) {
-          setPairing(current => ({ ...current, phase: 'ready', error: true }))
-        }
-      } catch {
-        if (alive && !controller.signal.aborted) {
-          setPairing(current => ({ ...current, phase: 'ready', error: true }))
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        try {
+          const result = resultOf(await remote.pairingRequests(controller.signal))
+          if (!alive) return
+          if (result.ok) {
+            const value = result.value
+            setPairing({
+              phase: 'ready',
+              requests: Array.isArray(value?.requests) ? value.requests : [],
+              error: false,
+            })
+            if (Number.isFinite(value?.pollIntervalMs)) interval = Math.max(1000, value.pollIntervalMs)
+          } else if (!controller.signal.aborted) {
+            setPairing(current => ({ ...current, phase: 'ready', error: true }))
+          }
+        } catch {
+          if (alive && !controller.signal.aborted) {
+            setPairing(current => ({ ...current, phase: 'ready', error: true }))
+          }
         }
       }
       if (alive) timer = setTimeout(poll, interval)
@@ -247,10 +325,12 @@ export function MobileCompanionSettings({ remote, locale }) {
   }
 
   const [phoneSettings, setPhoneSettings] = React.useState({ phase: 'loading', data: null, error: false })
+  const [phoneSettingsRefresh, setPhoneSettingsRefresh] = React.useState(0)
   const [saving, setSaving] = React.useState(false)
   const [saveError, setSaveError] = React.useState(false)
   React.useEffect(() => {
     let alive = true
+    setPhoneSettings({ phase: 'loading', data: null, error: false })
     ;(async () => {
       try {
         const data = await getSettings()
@@ -260,7 +340,7 @@ export function MobileCompanionSettings({ remote, locale }) {
       }
     })()
     return () => { alive = false }
-  }, [])
+  }, [phoneSettingsRefresh])
 
   async function saveSetting(key, value) {
     if (saving || !phoneSettings.data) return
@@ -315,9 +395,9 @@ export function MobileCompanionSettings({ remote, locale }) {
           </button>
         </div>
         {deploymentPhase === 'loading' ? (
-          <p className="dshmc-note">{t('remote.loading')}</p>
+          <p className="dshmc-note" role="status">{t('remote.loading')}</p>
         ) : deploymentPhase === 'error' ? (
-          <p className="dshmc-note dshmc-error">{deploymentError ? t('remote.unknown') : t('remote.unknown')}</p>
+          <p className="dshmc-note dshmc-error" role="alert">{t('remote.statusFailed')}</p>
         ) : (
           <>
             {deploymentUrl ? (
@@ -333,6 +413,17 @@ export function MobileCompanionSettings({ remote, locale }) {
                 <QrCode value={ticket.url} label={t('remote.qrLabel')} />
                 <p className="dshmc-note">{t('remote.scanHint')}</p>
                 <p className="dshmc-note">{t('remote.expires')} {remaining}s</p>
+              </div>
+            ) : null}
+            {ticketState ? (
+              <p className={`dshmc-note ${ticketState === 'used' ? 'dshmc-success' : 'dshmc-warn'}`}>
+                {t(`remote.ticket.${ticketState}`)}
+              </p>
+            ) : null}
+            {available && loginUrl ? (
+              <div className="dshmc-stack">
+                <p className="dshmc-note">{t('remote.loginLink')}</p>
+                <div className="dshmc-code">{loginUrl}</div>
               </div>
             ) : null}
             <div className="dshmc-row">
@@ -352,10 +443,24 @@ export function MobileCompanionSettings({ remote, locale }) {
               >
                 {copyState === 'copied' ? t('remote.copied') : copyState === 'working' ? t('remote.copying') : t('remote.copyLogin')}
               </button>
+              {ticket ? (
+                <button
+                  className="dshmc-button dshmc-button-ghost"
+                  type="button"
+                  onClick={cancelTicket}
+                  disabled={creating}
+                >
+                  {t('remote.cancelQr')}
+                </button>
+              ) : null}
             </div>
-            {createError ? <p className="dshmc-note dshmc-error">{t('remote.createFailed')}</p> : null}
+            {available && deployment?.loginUrlAllowed === false ? (
+              <p className="dshmc-note dshmc-warn">{t('remote.copyLoginUnavailable')}</p>
+            ) : null}
+            {createError ? <p className="dshmc-note dshmc-error" role="alert">{t('remote.createFailed')}</p> : null}
+            {cancelError ? <p className="dshmc-note dshmc-error" role="alert">{t('remote.cancelFailed')}</p> : null}
             {copyError ? (
-              <p className="dshmc-note dshmc-error">
+              <p className="dshmc-note dshmc-error" role="alert">
                 {deployment?.loginUrlAllowed === false ? t('remote.copyLoginUnavailable') : t('remote.copyFailed')}
               </p>
             ) : null}
@@ -376,7 +481,7 @@ export function MobileCompanionSettings({ remote, locale }) {
         <h3 className="dshmc-card-title">{t('pairing.card')}</h3>
         <p className="dshmc-note">{t('pairing.hint')}</p>
         {pairing.phase === 'loading' ? (
-          <p className="dshmc-note">{t('pairing.loading')}</p>
+          <p className="dshmc-note" role="status">{t('pairing.loading')}</p>
         ) : pairing.requests.length === 0 ? (
           <p className="dshmc-note">{t('pairing.empty')}</p>
         ) : (
@@ -416,16 +521,27 @@ export function MobileCompanionSettings({ remote, locale }) {
             ))}
           </div>
         )}
-        {pairing.error ? <p className="dshmc-note dshmc-error">{t('pairing.readFailed')}</p> : null}
-        {pairingActionError ? <p className="dshmc-note dshmc-error">{t('pairing.failed')}</p> : null}
+        {pairing.error ? <p className="dshmc-note dshmc-error" role="alert">{t('pairing.readFailed')}</p> : null}
+        {pairingActionError ? <p className="dshmc-note dshmc-error" role="alert">{t('pairing.failed')}</p> : null}
       </section>
 
       <section className="dshmc-card">
         <h3 className="dshmc-card-title">{t('mobile.card')}</h3>
         {phoneSettings.phase === 'loading' ? (
-          <p className="dshmc-note">{t('mobile.settingsLoading')}</p>
+          <p className="dshmc-note" role="status">{t('mobile.settingsLoading')}</p>
         ) : phoneSettings.error || !phoneSettings.data ? (
-          <p className="dshmc-note dshmc-error">{t('mobile.settingsFailed')}</p>
+          <>
+            <p className="dshmc-note dshmc-error" role="alert">{t('mobile.settingsFailed')}</p>
+            <div className="dshmc-row">
+              <button
+                className="dshmc-button dshmc-button-outline"
+                type="button"
+                onClick={() => setPhoneSettingsRefresh(value => value + 1)}
+              >
+                {t('mobile.retry')}
+              </button>
+            </div>
+          </>
         ) : (
           <>
             <div className="dshmc-option">
@@ -449,7 +565,8 @@ export function MobileCompanionSettings({ remote, locale }) {
               <span>{t('mobile.bridge')}:</span>
               <span className={bridge?.error ? 'dshmc-error' : 'dshmc-code'}>{bridgeText}</span>
             </div>
-            {saveError ? <p className="dshmc-note dshmc-error">{t('mobile.saveFailed')}</p> : null}
+            {saveError ? <p className="dshmc-note dshmc-error" role="alert">{t('mobile.saveFailed')}</p> : null}
+            <p className="dshmc-note">{t('mobile.deviceNote')}</p>
           </>
         )}
       </section>
