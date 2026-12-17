@@ -24,3 +24,10 @@ async function request(pathname, options = {}) {
 
 export const getSettings = () => request('/mobile/api/settings')
 export const updateSettings = (patch) => request('/mobile/api/settings', { method: 'PATCH', body: patch })
+export const getPushKey = () => request('/mobile/api/push/key')
+export const subscribePush = (subscription) => request('/mobile/api/push/subscribe', { method: 'POST', body: subscription })
+export const unsubscribePush = (endpoint) => request('/mobile/api/push/unsubscribe', { method: 'POST', body: { endpoint } })
+export const sendTestNotification = (endpoint) => request('/mobile/api/push/test', {
+  method: 'POST',
+  body: endpoint ? { endpoint } : {},
+})

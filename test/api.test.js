@@ -51,3 +51,60 @@ test('settings API returns and updates owner settings', async (t) => {
   assert.equal((await call({ method: 'DELETE' })).status, 405)
   assert.equal((await call({ pathname: '/mobile/api/unknown' })).status, 404)
 })
+
+test('push API exposes the key, validates subscriptions, and delegates sends', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mobile-companion-push-api-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const store = createStore({ dir, logger: { warn: () => {} } })
+  const added = []
+  const removed = []
+  const tested = []
+  const push = {
+    publicKey: () => 'PUBLIC_KEY',
+    addSubscription: subscription => { added.push(subscription) },
+    removeSubscription: endpoint => { removed.push(endpoint); return true },
+    notifyTest: async endpoint => {
+      tested.push(endpoint)
+      return { sent: endpoint ? 1 : 2, removed: 0, failed: 0 }
+    },
+  }
+  const bridge = { status: () => ({ listening: true, port: 17861 }) }
+  const api = createApi({ store, bridge, publicHost: 'dsh.example.com', push })
+  const owner = { principal: { kind: 'owner' } }
+  const call = (pathname, method, body) => api.handle({
+    method,
+    pathname,
+    query: new URLSearchParams(),
+    body,
+    peer: owner,
+  })
+
+  const key = await call('/mobile/api/push/key', 'GET')
+  assert.equal(key.status, 200)
+  assert.deepEqual(key.body, { publicKey: 'PUBLIC_KEY' })
+
+  const subscription = {
+    endpoint: 'https://push.example/sub',
+    expirationTime: null,
+    keys: { p256dh: 'key', auth: 'secret' },
+  }
+  assert.equal((await call('/mobile/api/push/subscribe', 'POST', subscription)).status, 200)
+  assert.deepEqual(added, [subscription])
+  assert.equal((await call('/mobile/api/push/subscribe', 'POST', { endpoint: 'http://push.example/sub' })).status, 400)
+  assert.equal((await call('/mobile/api/push/subscribe', 'POST', { endpoint: 'https://push.example/sub' })).status, 400)
+  assert.equal(added.length, 1)
+
+  assert.equal((await call('/mobile/api/push/unsubscribe', 'POST', { endpoint: subscription.endpoint })).status, 200)
+  assert.deepEqual(removed, [subscription.endpoint])
+
+  const testAll = await call('/mobile/api/push/test', 'POST', {})
+  assert.equal(testAll.status, 200)
+  assert.deepEqual(testAll.body, { sent: 2, removed: 0, failed: 0 })
+  assert.deepEqual(tested, [undefined])
+  const testOne = await call('/mobile/api/push/test', 'POST', { endpoint: subscription.endpoint })
+  assert.equal(testOne.status, 200)
+  assert.deepEqual(tested, [undefined, subscription.endpoint])
+
+  assert.equal((await call('/mobile/api/push/key', 'POST')).status, 405)
+  assert.equal((await call('/mobile/api/push/key', 'GET', undefined)).status, 200)
+})

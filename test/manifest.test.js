@@ -12,3 +12,9 @@ test('manifest and built artifacts', () => {
   assert.match(client, /dsh-mobile-companion/)
   assert.match(client, /settings\.section/)
 })
+
+test('built host bundle imports and exports inject/apply', async () => {
+  const host = await import('../lib/index.js')
+  assert.deepEqual(host.inject, ['webServer'])
+  assert.equal(typeof host.apply, 'function')
+})

@@ -18,6 +18,9 @@ await build({
   sourcemap: false,
   legalComments: 'inline',
   logLevel: 'info',
+  banner: {
+    js: "import { createRequire as __dshmcCreateRequire } from 'node:module';\nconst require = __dshmcCreateRequire(import.meta.url);",
+  },
 })
 
 const result = await build({

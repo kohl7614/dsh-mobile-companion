@@ -21,6 +21,7 @@ export const styles = `
 .dshmc-qr { display: block; width: 220px; max-width: 100%; height: auto; }
 .dshmc-error { color: var(--dsw-alias-state-error-primary); }
 .dshmc-success { color: var(--dsw-alias-state-success-primary); }
+.dshmc-warn { color: var(--dsw-alias-state-warn-primary); }
 .dshmc-pairs { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dshmc-pair { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-top: 0.5px solid var(--dsw-alias-border-l1); }
 .dshmc-pair:first-child { padding-top: 0; border-top: 0; }

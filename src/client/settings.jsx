@@ -1,6 +1,7 @@
 import React from 'react'
 import { NS } from './locales.js'
 import { getSettings, updateSettings } from './api.js'
+import { NotificationCard } from './notification-card.jsx'
 import { QrCode } from './qr.jsx'
 import { styles } from './styles.js'
 
@@ -266,12 +267,12 @@ export function MobileCompanionSettings({ remote, locale }) {
     return () => { alive = false }
   }, [])
 
-  async function toggleKeepAwake() {
+  async function saveSetting(key, value) {
     if (saving || !phoneSettings.data) return
     setSaving(true)
     setSaveError(false)
     try {
-      const data = await updateSettings({ keepAwake: !phoneSettings.data.settings.keepAwake })
+      const data = await updateSettings({ [key]: value })
       if (!mounted.current) return
       setPhoneSettings({ phase: 'ready', data, error: false })
     } catch {
@@ -279,6 +280,16 @@ export function MobileCompanionSettings({ remote, locale }) {
     } finally {
       if (mounted.current) setSaving(false)
     }
+  }
+
+  async function toggleKeepAwake() {
+    if (!phoneSettings.data) return
+    await saveSetting('keepAwake', !phoneSettings.data.settings.keepAwake)
+  }
+
+  async function toggleNotifier() {
+    if (!phoneSettings.data) return
+    await saveSetting('notifier', !phoneSettings.data.settings.notifier)
   }
 
   const deploymentUrl = deployment?.url
@@ -358,6 +369,13 @@ export function MobileCompanionSettings({ remote, locale }) {
           </>
         )}
       </section>
+
+      <NotificationCard
+        t={t}
+        notifier={phoneSettings.data?.settings?.notifier}
+        onToggleNotifier={toggleNotifier}
+        saving={saving}
+      />
 
       <section className="dshmc-card">
         <h3 className="dshmc-card-title">{t('pairing.card')}</h3>
