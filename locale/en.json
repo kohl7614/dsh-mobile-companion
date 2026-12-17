@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Mobile companion",
+    "description": "Use DeepSeek Harness and ZCode from an iPhone. Adds a Phone access settings section with QR login and Web Push, a read-only ZCode desktop page, and ZCode CLI tasks that can be started, followed, stopped, and approved from the phone. Find the settings in Settings > Phone access and the page in the ZCode sidebar entry. Phone tasks require an installed and signed-in ZCode CLI and never write to desktop ZCode sessions. The public HTTPS endpoint is supplied by deployment configuration; without it, phone access is local.",
+    "detail": "docs/DETAIL.md"
+  }
+}

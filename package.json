@@ -2,9 +2,12 @@
   "name": "dsh-mobile-companion",
   "version": "0.1.0",
   "private": true,
-  "description": "Use DeepSeek Harness from an iPhone: remote access, notifications, and a ZCode companion page.",
+  "description": "A phone companion for DeepSeek Harness: remote access, Web Push, read-only ZCode desktop sessions, and ZCode CLI phone tasks with approval.",
   "type": "module",
   "license": "MIT",
+  "engines": {
+    "dsh": "^0.3.0-rc.2"
+  },
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",

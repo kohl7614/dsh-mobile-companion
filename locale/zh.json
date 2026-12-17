@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "手机伴侣",
+    "description": "在 iPhone 上使用 DeepSeek Harness 与 ZCode。插件增加“手机访问”设置（扫码登录、Web Push）、ZCode 桌面会话只读页，以及可在手机上创建、查看、停止并审批的 ZCode CLI 任务。在“设置 > 手机访问”中配置，在侧边栏“ZCode”中使用。手机任务需要已安装并登录的 ZCode CLI，不会写入 ZCode 桌面会话。公网 HTTPS 入口由部署配置提供；未配置时仅本机可用。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}
