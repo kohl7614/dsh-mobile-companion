@@ -54,6 +54,14 @@ function readEndpoint(body) {
   return body.endpoint
 }
 
+function readLimit(query, fallback, maximum) {
+  const raw = query?.get?.('limit')
+  if (raw === null || raw === undefined || raw === '') return fallback
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value <= 0) return fallback
+  return Math.min(value, maximum)
+}
+
 function pushUnavailable() {
   return { status: 503, body: { error: 'push notifications unavailable' } }
 }
@@ -141,6 +149,53 @@ export function createApi({ store, bridge, publicHost = null, power, push, zcode
         }
       }
       return { status: 200, body: await push.notifyTest(endpoint) }
+    }
+
+    const desktopTasksPath = '/mobile/api/zcode/desktop/tasks'
+    if (pathname === desktopTasksPath || pathname.startsWith(`${desktopTasksPath}/`)) {
+      if (method !== 'GET') {
+        return { status: 405, headers: { allow: 'GET' }, body: { error: 'method not allowed' } }
+      }
+      const detail = pathname !== desktopTasksPath
+      let id = null
+      if (detail) {
+        const encoded = pathname.slice(desktopTasksPath.length + 1)
+        if (encoded.length === 0 || encoded.includes('/')) {
+          return { status: 400, body: { error: 'invalid task id' } }
+        }
+        try {
+          id = decodeURIComponent(encoded)
+        } catch {
+          return { status: 400, body: { error: 'invalid task id' } }
+        }
+        if (id.length === 0) return { status: 400, body: { error: 'invalid task id' } }
+      }
+
+      let available = false
+      try {
+        available = typeof zcode?.available === 'function' ? zcode.available() : false
+      } catch (error) {
+        logger.warn?.(`[mobile-companion] ZCode availability check failed: ${error?.message ?? error}`)
+        return { status: 503, body: { error: 'ZCode data is temporarily unavailable' } }
+      }
+      if (!available) {
+        return detail
+          ? { status: 200, body: { available: false, error: 'ZCode data is unavailable' } }
+          : { status: 200, body: { available: false, tasks: [], error: 'ZCode data is unavailable' } }
+      }
+
+      try {
+        if (detail) {
+          const task = zcode.getDesktopTask({ id, limit: readLimit(query, 200, 500) })
+          if (!task) return { status: 404, body: { error: 'ZCode task not found' } }
+          return { status: 200, body: { available: true, task } }
+        }
+        const tasks = zcode.listDesktopTasks({ limit: readLimit(query, 20, 100) })
+        return { status: 200, body: { available: true, tasks } }
+      } catch (error) {
+        logger.warn?.(`[mobile-companion] ZCode read failed: ${error?.message ?? error}`)
+        return { status: 503, body: { error: 'ZCode data is temporarily unavailable' } }
+      }
     }
 
     return { status: 404, body: { error: 'not found' } }

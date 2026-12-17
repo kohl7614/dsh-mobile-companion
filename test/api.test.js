@@ -108,3 +108,55 @@ test('push API exposes the key, validates subscriptions, and delegates sends', a
   assert.equal((await call('/mobile/api/push/key', 'POST')).status, 405)
   assert.equal((await call('/mobile/api/push/key', 'GET', undefined)).status, 200)
 })
+
+test('desktop ZCode API is owner-only, handles availability, and forwards limits', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mobile-companion-zcode-api-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const store = createStore({ dir, logger: { warn: () => {} } })
+  const calls = []
+  let available = true
+  const tasks = [{
+    id: 'sess_a',
+    title: 'Alpha',
+    workspacePath: '/work/a',
+    status: 'running',
+    mode: 'build',
+    model: 'model-a',
+    updatedAt: 3000,
+  }]
+  const detail = { ...tasks[0], messages: [], messageCount: 0, truncated: false }
+  const zcode = {
+    available: () => available,
+    listDesktopTasks: ({ limit }) => { calls.push(['list', limit]); return tasks },
+    getDesktopTask: ({ id, limit }) => { calls.push(['detail', id, limit]); return id === 'sess_a' ? detail : null },
+  }
+  const api = createApi({ store, bridge: { status: () => ({ listening: true, port: 17861 }) }, zcode })
+  const owner = { principal: { kind: 'owner' } }
+  const call = (pathname, method = 'GET', body, query = new URLSearchParams(), peer = owner) => api.handle({
+    method, pathname, query, body, peer,
+  })
+
+  const list = await call('/mobile/api/zcode/desktop/tasks', 'GET', undefined, new URLSearchParams('limit=5'))
+  assert.equal(list.status, 200)
+  assert.deepEqual(list.body, { available: true, tasks })
+  assert.deepEqual(calls[0], ['list', 5])
+
+  const one = await call('/mobile/api/zcode/desktop/tasks/sess_a', 'GET', undefined, new URLSearchParams('limit=50'))
+  assert.equal(one.status, 200)
+  assert.deepEqual(one.body, { available: true, task: detail })
+  assert.deepEqual(calls[1], ['detail', 'sess_a', 50])
+  assert.equal((await call('/mobile/api/zcode/desktop/tasks/missing')).status, 404)
+
+  available = false
+  const unavailable = await call('/mobile/api/zcode/desktop/tasks')
+  assert.equal(unavailable.status, 200)
+  assert.equal(unavailable.body.available, false)
+  assert.deepEqual(unavailable.body.tasks, [])
+  const unavailableDetail = await call('/mobile/api/zcode/desktop/tasks/sess_a')
+  assert.equal(unavailableDetail.status, 200)
+  assert.equal(unavailableDetail.body.available, false)
+
+  assert.equal((await call('/mobile/api/zcode/desktop/tasks', 'GET', undefined, new URLSearchParams(), { principal: { kind: 'guest' } })).status, 403)
+  assert.equal((await call('/mobile/api/zcode/desktop/tasks', 'GET', undefined, new URLSearchParams(), null)).status, 401)
+  assert.equal((await call('/mobile/api/zcode/desktop/tasks', 'POST')).status, 405)
+})
