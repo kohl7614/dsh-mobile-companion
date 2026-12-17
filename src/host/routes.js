@@ -1,6 +1,7 @@
 import { URL } from 'node:url'
 
-const MAX_BODY_BYTES = 256 * 1024
+const MAX_BODY_BYTES = 512 * 1024
+const REQUEST_BODY_TOO_LARGE = 'REQUEST_BODY_TOO_LARGE'
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
 
 function sendJson(res, status, body, headers = {}) {
@@ -13,16 +14,23 @@ function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = []
     let size = 0
+    let tooLarge = false
     req.on('data', (chunk) => {
+      if (tooLarge) return
       size += chunk.length
       if (size > MAX_BODY_BYTES) {
-        reject(new Error('request body too large'))
-        req.destroy()
+        tooLarge = true
+        chunks.length = 0
+        const error = new Error('request body too large')
+        error.code = REQUEST_BODY_TOO_LARGE
+        reject(error)
         return
       }
       chunks.push(chunk)
     })
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('end', () => {
+      if (!tooLarge) resolve(Buffer.concat(chunks).toString('utf8'))
+    })
     req.on('error', reject)
   })
 }
@@ -61,6 +69,10 @@ export function registerRoutes(ctx, api, { serviceWorkerSource, logger = console
         })
         sendJson(res, result.status, result.body, result.headers)
       } catch (error) {
+        if (error?.code === REQUEST_BODY_TOO_LARGE) {
+          sendJson(res, 413, { error: 'request body too large' })
+          return
+        }
         logger.error?.(`[mobile-companion] API error: ${error?.message ?? error}`)
         sendJson(res, 500, { error: 'internal error' })
       }
