@@ -1,16 +1,11 @@
 import React from 'react'
-import { NS } from './locales.js'
+import { useTranslator } from './locales.js'
 import { getSettings, updateSettings } from './api.js'
 import { NotificationCard } from './notification-card.jsx'
 import { QrCode } from './qr.jsx'
 import { styles } from './styles.js'
 
 const DEFAULT_POLL_MS = 2000
-
-function useTranslator(locale) {
-  React.useSyncExternalStore(locale.subscribe, locale.snapshot, locale.snapshot)
-  return locale.bind(NS)
-}
 
 function resultOf(result) {
   if (result && typeof result === 'object' && 'ok' in result) {

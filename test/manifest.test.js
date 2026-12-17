@@ -11,6 +11,7 @@ test('manifest and built artifacts', () => {
   const client = fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
   assert.match(client, /dsh-mobile-companion/)
   assert.match(client, /settings\.section/)
+  assert.match(client, /sidebar\.panellist/)
 })
 
 test('built host bundle imports and exports inject/apply', async () => {

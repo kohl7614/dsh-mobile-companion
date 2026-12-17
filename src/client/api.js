@@ -31,3 +31,11 @@ export const sendTestNotification = (endpoint) => request('/mobile/api/push/test
   method: 'POST',
   body: endpoint ? { endpoint } : {},
 })
+export const getZcodeDesktopTasks = (limit = 20, signal) => request(
+  `/mobile/api/zcode/desktop/tasks?limit=${encodeURIComponent(limit)}`,
+  { signal },
+)
+export const getZcodeDesktopTask = (id, limit = 200, signal) => request(
+  `/mobile/api/zcode/desktop/tasks/${encodeURIComponent(id)}?limit=${encodeURIComponent(limit)}`,
+  { signal },
+)

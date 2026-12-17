@@ -1,4 +1,11 @@
+import React from 'react'
+
 export const NS = 'mobileCompanion'
+
+export function useTranslator(localeFace) {
+  React.useSyncExternalStore(localeFace.subscribe, localeFace.snapshot, localeFace.snapshot)
+  return localeFace.bind(NS)
+}
 
 export const zh = {
   'settings.nav': '手机访问',
@@ -75,6 +82,41 @@ export const zh = {
   'push.disableFailed': '关闭通知失败，请稍后再试。',
   'push.masterOff': '接收通知的总开关当前已关闭，开启后才会收到提醒。',
   'push.syncFailed': '同步此设备订阅失败，请重新开启通知。',
+  'zcode.nav': 'ZCode',
+  'zcode.title': 'ZCode',
+  'zcode.segment.desktop': '桌面会话',
+  'zcode.segment.phone': '手机任务',
+  'zcode.phonePlaceholder': '手机任务将在下一步接入。',
+  'zcode.refresh': '刷新',
+  'zcode.retry': '重试',
+  'zcode.back': '返回',
+  'zcode.readOnly': '只读',
+  'zcode.loading': '正在加载 ZCode 会话…',
+  'zcode.loadingDetail': '正在加载会话内容…',
+  'zcode.loadFailed': '读取 ZCode 数据失败。',
+  'zcode.detailFailed': '读取会话内容失败。',
+  'zcode.refreshFailed': '刷新失败，正在显示上次读取的内容。',
+  'zcode.unavailable': '未找到 ZCode 数据。请确认已安装 ZCode Desktop 且至少运行过一次。',
+  'zcode.empty': '还没有 ZCode 桌面会话。',
+  'zcode.emptyDetail': '这个会话还没有可显示的消息。',
+  'zcode.untitled': '未命名会话',
+  'zcode.noWorkspace': '未知工作区',
+  'zcode.detailFallback': 'ZCode 会话',
+  'zcode.truncated': '仅显示最近的一部分消息。',
+  'zcode.truncatedBlock': '内容过长，已截断。',
+  'zcode.reasoning': '思考',
+  'zcode.tool.input': '输入',
+  'zcode.tool.output': '输出',
+  'zcode.tool.fallback': '工具',
+  'zcode.role.user': '你',
+  'zcode.role.assistant': 'ZCode',
+  'zcode.role.unknown': '消息',
+  'zcode.status.running': '运行中',
+  'zcode.status.completed': '已完成',
+  'zcode.status.error': '失败',
+  'zcode.status.idle': '空闲',
+  'zcode.status.waiting': '等待处理',
+  'zcode.status.unknown': '未知',
 }
 
 export const en = {
@@ -152,6 +194,41 @@ export const en = {
   'push.disableFailed': 'Could not disable notifications. Try again.',
   'push.masterOff': 'The master notification switch is off. Turn it on to receive reminders.',
   'push.syncFailed': 'Could not sync this device subscription. Enable notifications again.',
+  'zcode.nav': 'ZCode',
+  'zcode.title': 'ZCode',
+  'zcode.segment.desktop': 'Desktop sessions',
+  'zcode.segment.phone': 'Phone tasks',
+  'zcode.phonePlaceholder': 'Phone tasks will be added in the next step.',
+  'zcode.refresh': 'Refresh',
+  'zcode.retry': 'Retry',
+  'zcode.back': 'Back',
+  'zcode.readOnly': 'Read-only',
+  'zcode.loading': 'Loading ZCode sessions…',
+  'zcode.loadingDetail': 'Loading session…',
+  'zcode.loadFailed': 'Could not load ZCode data.',
+  'zcode.detailFailed': 'Could not load this session.',
+  'zcode.refreshFailed': 'Refresh failed. Showing the last loaded content.',
+  'zcode.unavailable': 'No ZCode data found. Make sure ZCode Desktop is installed and has been run at least once.',
+  'zcode.empty': 'No ZCode desktop sessions yet.',
+  'zcode.emptyDetail': 'This session has no displayable messages yet.',
+  'zcode.untitled': 'Untitled session',
+  'zcode.noWorkspace': 'Unknown workspace',
+  'zcode.detailFallback': 'ZCode session',
+  'zcode.truncated': 'Only recent messages are shown.',
+  'zcode.truncatedBlock': 'Content was truncated because it is long.',
+  'zcode.reasoning': 'Reasoning',
+  'zcode.tool.input': 'Input',
+  'zcode.tool.output': 'Output',
+  'zcode.tool.fallback': 'Tool',
+  'zcode.role.user': 'You',
+  'zcode.role.assistant': 'ZCode',
+  'zcode.role.unknown': 'Message',
+  'zcode.status.running': 'Running',
+  'zcode.status.completed': 'Completed',
+  'zcode.status.error': 'Failed',
+  'zcode.status.idle': 'Idle',
+  'zcode.status.waiting': 'Waiting',
+  'zcode.status.unknown': 'Unknown',
 }
 
 export function dictionaries() {

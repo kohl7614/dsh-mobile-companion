@@ -29,16 +29,27 @@ function loadBundle() {
 test('built client bundle registers a lazy factory with the expected exports', () => {
   const module = loadBundle()
   assert.equal(typeof module.apply, 'function')
-  assert.deepEqual(module.inject, ['slots', 'locale', 'remote'])
+  assert.deepEqual(module.inject, ['slots', 'locale', 'remote', 'layout'])
 })
 
-test('client apply registers dictionaries and the phone-access settings section', () => {
+test('client apply registers dictionaries, ZCode navigation, and the phone-access settings section', () => {
   const module = loadBundle()
   const locales = []
   const sections = []
   const injected = []
   const effects = []
   const remote = { marker: 'remote-connection-service' }
+  const panelInfo = {
+    getSnapshot: () => ({ activePanelId: 'zcode' }),
+    subscribe: () => () => {},
+  }
+  const slots = {
+    inject(_name, factory) { return factory() },
+    register(options, component) {
+      sections.push({ options, component })
+      return () => {}
+    },
+  }
   const ctx = {
     effect(setup, label) {
       const dispose = setup()
@@ -54,19 +65,12 @@ test('client apply registers dictionaries and the phone-access settings section'
       subscribe() { return () => {} },
       getSnapshot() { return { revision: 0 } },
     },
+    slots,
+    layout: { panelInfo },
     inject(dependencies, callback) {
       injected.push(dependencies)
       callback({
-        slots: {
-          inject(name, factory) {
-            assert.equal(name, 'settings.section')
-            return factory()
-          },
-          register(options, component) {
-            sections.push({ options, component })
-            return () => {}
-          },
-        },
+        slots,
         remote: { remoteConnection: remote },
       })
     },
@@ -76,12 +80,26 @@ test('client apply registers dictionaries and the phone-access settings section'
   assert.equal(locales[0].namespace, 'mobileCompanion')
   assert.equal(locales[0].dictionaries.zh['settings.nav'], '手机访问')
   assert.deepEqual(injected, [['remote.remoteConnection']])
-  assert.equal(sections.length, 1)
-  assert.equal(sections[0].options.name, 'settings.section')
-  assert.equal(sections[0].options.id, 'mobile-companion')
-  assert.equal(sections[0].options.order, 30)
-  assert.equal(sections[0].options.label(), 'mobileCompanion:settings.nav')
-  assert.equal(typeof sections[0].component, 'function')
-  assert.equal(sections[0].options.inject().remote, remote)
+  assert.equal(sections.length, 3)
+
+  const settings = sections.find(section => section.options.name === 'settings.section')
+  assert.equal(settings.options.id, 'mobile-companion')
+  assert.equal(settings.options.order, 30)
+  assert.equal(settings.options.label(), 'mobileCompanion:settings.nav')
+  assert.equal(typeof settings.component, 'function')
+  assert.equal(settings.options.inject().remote, remote)
+
+  const main = sections.find(section => section.options.name === 'main')
+  assert.equal(main.options.key, 'zcode')
+  assert.equal(typeof main.component, 'function')
+  const mainFace = main.options.inject()
+  assert.equal(mainFace.panelInfo, panelInfo)
+  assert.equal(mainFace.locale.bind('ns')('key'), 'ns:key')
+
+  const sidebar = sections.find(section => section.options.name === 'sidebar.panellist')
+  assert.equal(sidebar.options.id, 'zcode')
+  assert.equal(sidebar.options.order, 1)
+  assert.equal(sidebar.options.label(), 'mobileCompanion:zcode.nav')
+  assert.equal(typeof sidebar.component, 'function')
   assert.equal(effects.length, 1)
 })
