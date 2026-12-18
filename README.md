@@ -220,6 +220,18 @@ ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌
 - 如果 ZCode 账号没有可用额度，官方 remote 可以打开，但模型任务仍会失败；这是 ZCode 账号状态，不是 Harness 插件状态。
 - 该入口不改变本插件 ZCode 桌面会话页的只读性质，也不会自动启动 ZCode Desktop 的官方 remote；链接需要用户从 ZCode Desktop 复制一次。
 
+### ZCode 日常使用
+
+推荐把 **Harness PWA** 作为手机主屏幕上唯一的固定入口；ZCode 官方 remote 不需要另外添加主屏幕。日常从 Harness PWA → **ZCode** 进入：
+
+1. **只看历史或桌面会话**：进入“桌面会话”（只读，约 2 秒刷新）。
+2. **继续已有会话、输入任务、添加图片/文件、处理审批**：点 ZCode 页顶部“ZCode 官方远程控制”卡片里的 **“打开 ZCode 官方远程”**，在官方页面选择设备/会话后操作。
+3. **Harness 内的“手机任务”**：仍然是新建 ZCode CLI 任务的入口，目前因 host-managed 授权限制不可用；继续已有会话请走第 2 步的官方 remote。
+4. **链接失效或重新配对**：在 ZCode Desktop 的“移动端远程控制”重新生成并复制链接，再到 Harness 的 **设置 → 手机访问** 中替换“官方 remote 链接”。
+5. **主机前提**：ZCode Desktop 保持运行；Mac 保持在线且 Harness 的公网入口/反向 SSH 隧道正常；ZCode 账号有可用套餐、额度或已配置 API Key；手机已登录 ZCode 账号。
+
+主屏幕注意：Harness PWA 已经安装即可满足日常入口。不要把**一次性配对链接**当作长期主屏幕应用；即使把 ZCode 官方 remote 页面单独加到主屏幕，链接过期后该快捷方式也需要重新配对/更新。
+
 ### 手机任务（ZCode CLI）
 
 插件通过 ZCode.app 自带的 Node 运行时和 CLI 启动 `zcode app-server --stdio --surface terminal` 子进程，每个任务一个进程。它使用真实 HOME 和 ZCode 现有 provider 配置，不复制、不写入任何 ZCode 凭据到项目或 Harness 状态。
