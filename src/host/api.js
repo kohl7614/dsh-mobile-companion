@@ -6,11 +6,35 @@ function settingsResult({ store, bridge, publicHost }) {
   }
 }
 
+const ZCODE_OFFICIAL_REMOTE_URL_MAX = 2048
+
+function readZcodeOfficialRemoteUrl(value) {
+  if (typeof value !== 'string') throw new Error('zcodeOfficialRemoteUrl must be a string')
+  const trimmed = value.trim()
+  if (trimmed.length === 0) return ''
+  if (trimmed.length > ZCODE_OFFICIAL_REMOTE_URL_MAX) {
+    throw new Error('zcodeOfficialRemoteUrl is too long')
+  }
+  let url
+  try {
+    url = new URL(trimmed)
+  } catch {
+    throw new Error('zcodeOfficialRemoteUrl is not a valid URL')
+  }
+  if (url.protocol !== 'https:') throw new Error('zcodeOfficialRemoteUrl must use https')
+  if (url.username || url.password) throw new Error('zcodeOfficialRemoteUrl must not contain credentials')
+  return trimmed
+}
+
 function readSettingsUpdate(body) {
   if (body === undefined || body === null) return {}
   if (typeof body !== 'object' || Array.isArray(body)) throw new Error('Body must be a JSON object')
   const update = {}
   for (const key of Object.keys(body)) {
+    if (key === 'zcodeOfficialRemoteUrl') {
+      update[key] = readZcodeOfficialRemoteUrl(body[key])
+      continue
+    }
     if (key !== 'keepAwake' && key !== 'notifier') throw new Error(`Unknown setting: ${key}`)
     if (typeof body[key] !== 'boolean') throw new Error(`${key} must be a boolean`)
     update[key] = body[key]
@@ -251,7 +275,7 @@ export function createApi({
         }
         if (Object.keys(update).length > 0) {
           store.update(state => { Object.assign(state.settings, update) })
-          power?.refresh?.()
+          if (Object.hasOwn(update, 'keepAwake') || Object.hasOwn(update, 'notifier')) power?.refresh?.()
         }
         return { status: 200, body: settingsResult({ store, bridge, publicHost }) }
       }

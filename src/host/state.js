@@ -4,7 +4,7 @@ import path from 'node:path'
 function defaults() {
   return {
     version: 1,
-    settings: { keepAwake: true, notifier: true },
+    settings: { keepAwake: true, notifier: true, zcodeOfficialRemoteUrl: '' },
     vapid: null,
     subscriptions: [],
   }
@@ -18,6 +18,9 @@ function normalize(input) {
   state.settings = { ...base.settings, ...(input.settings && typeof input.settings === 'object' ? input.settings : {}) }
   state.settings.keepAwake = state.settings.keepAwake !== false
   state.settings.notifier = state.settings.notifier !== false
+  state.settings.zcodeOfficialRemoteUrl = typeof state.settings.zcodeOfficialRemoteUrl === 'string'
+    ? state.settings.zcodeOfficialRemoteUrl.trim()
+    : ''
   if (input.vapid && typeof input.vapid === 'object'
     && typeof input.vapid.publicKey === 'string' && typeof input.vapid.privateKey === 'string') {
     state.vapid = { publicKey: input.vapid.publicKey, privateKey: input.vapid.privateKey }

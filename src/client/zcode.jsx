@@ -5,13 +5,16 @@ import {
   createZcodePhoneTask,
   getZcodeDesktopTask,
   getZcodeDesktopTasks,
+  getSettings,
   getZcodePhoneTask,
   getZcodePhoneTasks,
   getZcodePhoneWorkspaces,
+  normalizeZcodeOfficialRemoteUrl,
   sendZcodePhoneInput,
   stopZcodePhoneTask,
 } from './api.js'
 import { useTranslator } from './locales.js'
+import { QrCode } from './qr.jsx'
 import { styles } from './styles.js'
 
 export const ZCODE_PANEL_ID = 'zcode'
@@ -1433,6 +1436,34 @@ function PhoneTaskDetail({ id, active, t, onBack, initialError, initialDraft }) 
   )
 }
 
+function OfficialRemoteCard({ t, value }) {
+  return (
+    <section className="dshmc-card">
+      <h3 className="dshmc-card-title">{t('zcode.official.title')}</h3>
+      <p className="dshmc-note">{t('zcode.official.note')}</p>
+      {value ? (
+        <>
+          <div className="dshmc-row">
+            <a
+              className="dshmc-button dshmc-button-outline"
+              href={value}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ textDecoration: 'none' }}
+            >
+              {t('zcode.official.open')}
+            </a>
+          </div>
+          <QrCode value={value} label={t('zcode.official.qrLabel')} />
+          <p className="dshmc-note">{t('zcode.official.desktopRunning')}</p>
+        </>
+      ) : (
+        <p className="dshmc-note dshmc-warn">{t('zcode.official.notConfigured')}</p>
+      )}
+    </section>
+  )
+}
+
 export function ZCodePage({ locale, panelInfo }) {
   const t = useTranslator(locale)
   const active = usePageActive(panelInfo)
@@ -1442,6 +1473,10 @@ export function ZCodePage({ locale, panelInfo }) {
   const [creating, setCreating] = React.useState(false)
   const [phoneFlash, setPhoneFlash] = React.useState(null)
   const [phoneDraft, setPhoneDraft] = React.useState('')
+  const settingsResource = useResource(active, getSettings)
+  const officialRemote = normalizeZcodeOfficialRemoteUrl(
+    settingsResource.state.data?.settings?.zcodeOfficialRemoteUrl,
+  )
 
   function openNewTask() {
     setSelectedId(null)
@@ -1512,6 +1547,7 @@ export function ZCodePage({ locale, panelInfo }) {
                 {t('zcode.newTask')}
               </button>
             </header>
+            <OfficialRemoteCard t={t} value={officialRemote} />
             <div className="dshmc-ztabs" role="group" aria-label={t('zcode.title')}>
               <button
                 type="button"

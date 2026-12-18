@@ -28,6 +28,12 @@
 - 用户批准把固定公网入口从 Cloudflare Tunnel 改为 `example.com` 下的 `dsh.example.com`：示例服务器 `203.0.113.10` 上的 nginx 做 TLS 反向代理，Mac 通过 SSH 反向隧道把服务器 `127.0.0.1:17861` 接到本机 DSH 桥。这样不改动现有主站的 nameserver 和主域名解析。Cloudflare 脚本保留为备选。
 - ZCode CLI 登录已由用户完成，但真实 `zcode app-server` 仍以 `Provider Registry 中不存在 Model` 拒绝 `session/create`，原因是 host-managed app-server 需要 ZCode Desktop Host 的账号运行时授权。用户已接受“ZCode 手机新建任务在本版本暂不可用”；只读桌面页和 ZCode 官方移动端远程控制仍可用。
 
+## 2.2 ZCode 官方远程入口（2026-12-18，A 方案）
+
+- 用户希望在不只是查看历史的情况下，继续对已有 ZCode 会话输入任务并附加图片/文件。经过协议探测确认：官方 remote 的 Host 授权、provider 运行时和官方 MCP 都在 ZCode Desktop 内，CLI app-server 无法替代。
+- 用户选择 A：不重复实现 ZCode 官方 remote。Harness 插件在 ZCode 页提供 ZCode 官方移动端远程控制的入口和二维码；用户在 ZCode Desktop 的“移动端远程控制”生成链接，粘贴到 Harness“设置 → 手机访问”；实际输入、附件和审批在 ZCode 官方 remote 中完成。
+- 入口的实现约束：链接只能由用户提供，插件不读取 ZCode 私有 IPC；链接只保存在本机 owner-only 插件状态；插件不自动启动 ZCode remote，也不桥接 ZCode 凭据。ZCode Desktop 需保持运行。
+
 ## 3. 目标
 
 1. 在 iPhone 上通过固定 HTTPS 地址打开 Harness，登录（PWA 内配对，或扫码/登录链接）后，拥有完整 owner 权限；可看会话、发消息、审批、停止，与桌面 Harness 一致。

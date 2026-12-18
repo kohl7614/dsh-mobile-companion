@@ -79,6 +79,10 @@ test('client apply registers dictionaries, ZCode navigation, and the phone-acces
   assert.equal(locales.length, 1)
   assert.equal(locales[0].namespace, 'mobileCompanion')
   assert.equal(locales[0].dictionaries.zh['settings.nav'], '手机访问')
+  assert.ok(locales[0].dictionaries.zh['zcode.official.title'])
+  assert.ok(locales[0].dictionaries.en['zcode.official.title'])
+  assert.ok(locales[0].dictionaries.zh['mobile.officialRemote'])
+  assert.ok(locales[0].dictionaries.en['mobile.officialRemote'])
   assert.deepEqual(injected, [['remote.remoteConnection']])
   assert.equal(sections.length, 3)
 

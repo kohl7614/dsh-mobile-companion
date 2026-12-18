@@ -36,7 +36,11 @@ test('settings API returns and updates owner settings', async (t) => {
   const { call, store } = context
   const initial = await call()
   assert.equal(initial.status, 200)
-  assert.deepEqual(initial.body.settings, { keepAwake: true, notifier: true })
+  assert.deepEqual(initial.body.settings, {
+    keepAwake: true,
+    notifier: true,
+    zcodeOfficialRemoteUrl: '',
+  })
   assert.deepEqual(initial.body.bridge, { listening: true, port: 17861 })
   assert.equal(initial.body.publicHost, 'dsh.example.com')
 
@@ -50,6 +54,41 @@ test('settings API returns and updates owner settings', async (t) => {
   assert.equal((await call({ method: 'POST', body: { bogus: true } })).status, 400)
   assert.equal((await call({ method: 'DELETE' })).status, 405)
   assert.equal((await call({ pathname: '/mobile/api/unknown' })).status, 404)
+})
+
+test('settings API stores, validates, and clears the ZCode official remote URL', async (t) => {
+  const context = setup(t)
+  const { call, store } = context
+  const initialRefresh = context.refreshed
+  const url = 'https://zcode.example/remote?token=abc'
+
+  const updated = await call({
+    method: 'PATCH',
+    body: { zcodeOfficialRemoteUrl: `  ${url}  ` },
+  })
+  assert.equal(updated.status, 200)
+  assert.equal(updated.body.settings.zcodeOfficialRemoteUrl, url)
+  assert.equal(store.get().settings.zcodeOfficialRemoteUrl, url)
+  assert.equal(context.refreshed, initialRefresh, 'URL updates should not restart keep-awake')
+
+  const cleared = await call({ method: 'PATCH', body: { zcodeOfficialRemoteUrl: '' } })
+  assert.equal(cleared.status, 200)
+  assert.equal(cleared.body.settings.zcodeOfficialRemoteUrl, '')
+
+  const invalid = [
+    'http://zcode.example/remote',
+    'javascript:alert(1)',
+    'not a url',
+    'https://user:pass@zcode.example/remote',
+    `https://zcode.example/${'a'.repeat(2100)}`,
+    42,
+    null,
+  ]
+  for (const value of invalid) {
+    const result = await call({ method: 'PATCH', body: { zcodeOfficialRemoteUrl: value } })
+    assert.equal(result.status, 400, `expected rejection for ${String(value)}`)
+  }
+  assert.equal(store.get().settings.zcodeOfficialRemoteUrl, '')
 })
 
 test('push API exposes the key, validates subscriptions, and delegates sends', async (t) => {

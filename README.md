@@ -2,7 +2,7 @@
 
 ![预览](docs/preview.svg)
 
-DeepSeek Harness 的 **iPhone 伴侣插件**：把 Harness 自带 Web UI 变成可安装的 HTTPS PWA，并补齐手机访问所需的固定入口、扫码/配对登录、Web Push 通知、ZCode 桌面只读页和保持 Mac 唤醒；支持在手机上创建 ZCode CLI 任务、查看实时输出并审批权限（当前 ZCode host-managed 授权限制下暂不可用，详见下文）。
+DeepSeek Harness 的 **iPhone 伴侣插件**：把 Harness 自带 Web UI 变成可安装的 HTTPS PWA，并补齐手机访问所需的固定入口、扫码/配对登录、Web Push 通知、ZCode 桌面只读页、ZCode 官方远程入口和保持 Mac 唤醒；支持在手机上创建 ZCode CLI 任务、查看实时输出并审批权限（当前 ZCode host-managed 授权限制下暂不可用，详见下文）。
 
 > **它不是独立的 iOS 原生 App。** 手机端直接复用 DeepSeek Harness 自带的 Web UI（安装到主屏幕后以 PWA 运行），本仓库提供的是 DSH 插件和配套部署配置。没有 App Store 上架、没有 Apple 开发者账号，也不需要另写一套手机聊天界面。
 
@@ -24,10 +24,11 @@ DeepSeek Harness 的 **iPhone 伴侣插件**：把 Harness 自带 Web UI 变成�
 
 ## 功能
 
-- **设置 → 手机访问**：显示 DSH 当前公网地址和可用性、生成登录二维码、处理配对请求、开关 Web Push、配置保持唤醒。
+- **设置 → 手机访问**：显示 DSH 当前公网地址和可用性、生成登录二维码、处理配对请求、开关 Web Push、配置保持唤醒和 ZCode 官方 remote 链接。
 - **手机端完整 DSH 能力**：在手机上打开并登录后获得 owner 权限，能查看会话、发消息、处理审批、停止任务，与桌面 Harness 基本一致。
 - **Web Push 系统通知**：Harness 会话和 ZCode 手机任务的状态变化可推送；通知包含会话/任务标题、事件类型、id 和时间，不包含消息正文。支持通知总开关和设备级开关。
 - **ZCode 桌面会话（只读）**：在 Harness 侧边栏的 ZCode 页面只读查看 ZCode 桌面会话列表和对话，页面可见时约 2 秒轮询；不写 ZCode 数据库。
+- **ZCode 官方远程控制入口**：在 ZCode 页显示官方 remote 的打开按钮和二维码；链接由 ZCode Desktop 生成并粘贴到手机访问设置，实际输入、附件和审批在 ZCode 官方 remote 中完成。
 - **ZCode 手机任务（当前受限）**：手机新建 ZCode CLI 任务、查看消息、追加消息、停止、权限审批、用户输入卡；因 ZCode 账号运行时授权限制暂不可用，见[验收状态与限制](#验收状态与限制)。
 - **保持唤醒**：使用 macOS `caffeinate` 避免 Mac 在服务期间空闲休眠。
 - **固定回环桥**：在 Mac 本机监听 `127.0.0.1:17861`，手机流量经 HTTPS 隧道进入；所有 `/mobile/api/*` 需要 owner 鉴权，未认证返回 401，非 owner 返回 403。
@@ -199,7 +200,25 @@ node scripts/setup-cloudflare.mjs example.com dsh.example.com
 
 页面从 `~/.zcode/v2/tasks-index.sqlite` 和 `~/.zcode/cli/db/db.sqlite` 只读读取，仅当页面可见时轮询（约 2 秒），不写入 ZCode 数据库。ZCode 的落盘粒度可能导致非逐 token 显示。
 
-ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌面会话；本插件的桌面会话页保持只读，不重复实现该官方能力。桌面会话的双向控制请使用 ZCode 官方移动端远程控制。
+ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌面会话；本插件的桌面会话页保持只读，不重复实现该官方能力，但在 ZCode 页提供它的入口。
+
+### ZCode 官方移动端远程控制入口（A 方案）
+
+已有的 ZCode 会话如果要在手机上继续输入新任务、添加图片/文件附件或处理审批，使用的是 **ZCode 官方移动端远程控制**；Harness 插件只负责提供入口，不会在 Harness 中代替官方 remote 发送。
+
+配置步骤：
+
+1. 保持 ZCode Desktop 运行，打开它的“移动端远程控制”，生成二维码/复制链接。
+2. 在 Harness 的 **设置 → 手机访问** 中，把该链接粘贴到“官方 remote 链接”并保存。
+3. 打开 Harness 的 ZCode 页面，顶部会显示“ZCode 官方远程控制”卡片、打开按钮和二维码。
+4. 扫码或点按钮进入 ZCode 官方 remote，在官方界面中选择已有会话继续输入、添加附件和审批。
+
+约束：
+
+- ZCode Desktop 必须保持运行；实际会话数据、provider/MCP 授权、附件和审批都留在 ZCode Desktop Host 和官方 remote 中。
+- 链接只保存在本机插件状态（`~/.dsh/state/dsh-mobile-companion`，仅 owner 可读），不写入仓库、日志或公开内容；可在“手机访问”里清除或更新。
+- 如果 ZCode 账号没有可用额度，官方 remote 可以打开，但模型任务仍会失败；这是 ZCode 账号状态，不是 Harness 插件状态。
+- 该入口不改变本插件 ZCode 桌面会话页的只读性质，也不会自动启动 ZCode Desktop 的官方 remote；链接需要用户从 ZCode Desktop 复制一次。
 
 ### 手机任务（ZCode CLI）
 
@@ -239,6 +258,7 @@ ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌
 - `/mobile/api/*` 始终经过 DSH owner 鉴权；Service Worker 脚本匿名可读但不含个人数据。
 - 桥只监听 `127.0.0.1:17861`；公网流量经 nginx TLS 终止和 SSH 反向隧道，或备选的 Cloudflare 固定隧道进入本机。
 - ZCode 桌面读取使用只读 SQLite 连接；手机任务的 app-server 可能按 ZCode 自身权限修改工作区文件，请通过模式与审批卡控制。
+- ZCode 官方 remote 链接只保存在本机插件状态，仅通过 owner API 返回；不写入日志、仓库或公开内容。它只是打开官方 remote 的入口，不包含 ZCode 凭据，也不会让插件代替官方 remote 发送。
 - Web Push 内容包含会话或任务标题、事件类型、会话或任务 id 和时间，不包含消息正文；VAPID 密钥与订阅保存在 `~/.dsh/state/dsh-mobile-companion`。
 - 插件不把 ZCode 桌面会话内容写入 Harness 会话日志。
 - 通知总开关关闭后，Harness 与 ZCode 提醒都会暂停；手机访问设置也提供 Web Push 的设备级开关。
@@ -250,6 +270,7 @@ ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌
 | --- | --- |
 | 本机插件、设置页、固定回环桥、Service Worker、owner 鉴权 | 已实现，自动测试通过 |
 | ZCode 桌面只读页 | 已实现，SQLite 只读测试通过 |
+| ZCode 官方 remote 入口 | 已实现：链接保存在 owner-only 设置中，ZCode 页显示打开按钮和二维码；实际会话仍在官方 remote |
 | Web Push 服务端、通知卡片、Vapid/订阅持久化 | 已实现，单元测试通过 |
 | 公网 HTTPS（自建 nginx + SSH 反向隧道） | 已部署并验证 TLS、登录页、SW 200、API 401 |
 | iPhone 打开公网地址并登录 | 已验证 |
@@ -257,7 +278,7 @@ ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌
 | 浏览器/主屏关闭后的 Web Push 实际通知 | 已验证 |
 | ZCode 手机新建任务、真实模型任务、真实权限审批 | **暂不可用**（host-managed 账号运行时授权限制） |
 
-自动测试：76 项，`npm test` 全部通过（2026-12-18）。
+自动测试：79 项，`npm test` 全部通过（2026-12-18）。
 
 ## 卸载与回滚
 
@@ -314,7 +335,7 @@ node scripts/configure-deployment.mjs --local
 
 - 本项目由作者与 AI 编程助手在 2026-12-17/18 的开发会话中，根据设计文档从零实现。插件代码为原创实现，**不是其他手机端应用的复制或 fork**。
 - 手机端不是独立的 iOS App，复用了 DeepSeek Harness 自带的 Web UI；Web Push 使用浏览器标准，公网入口使用 Let's Encrypt / nginx / SSH 或可选的 Cloudflare Tunnel。
-- ZCode 桌面页和手机任务协议参考了 ZCode Desktop 3.15.3 / CLI 0.16.9 的实际协议与官方能力；桌面会话的双向远程控制直接使用 ZCode 官方“移动端远程控制”，本项目只实现只读页。
+- ZCode 桌面页和手机任务协议参考了 ZCode Desktop 3.15.3 / CLI 0.16.9 的实际协议与官方能力；桌面会话的双向远程控制直接使用 ZCode 官方“移动端远程控制”，本项目只实现只读页和官方 remote 的入口。
 - 感谢 DeepSeek Harness、ZCode 和 Web Push 生态提供的公开能力。
 
 ## 许可证

@@ -1,3 +1,20 @@
+const ZCODE_OFFICIAL_REMOTE_URL_MAX = 2048
+
+export function normalizeZcodeOfficialRemoteUrl(value) {
+  if (typeof value !== 'string') return ''
+  const trimmed = value.trim()
+  if (trimmed.length === 0 || trimmed.length > ZCODE_OFFICIAL_REMOTE_URL_MAX) return ''
+  let url
+  try {
+    url = new URL(trimmed)
+  } catch {
+    return ''
+  }
+  if (url.protocol !== 'https:') return ''
+  if (url.username || url.password) return ''
+  return trimmed
+}
+
 async function request(pathname, options = {}) {
   const url = new URL(pathname, document.baseURI)
   const init = {

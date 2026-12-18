@@ -1,6 +1,6 @@
 import React from 'react'
 import { useTranslator } from './locales.js'
-import { getSettings, updateSettings } from './api.js'
+import { getSettings, normalizeZcodeOfficialRemoteUrl, updateSettings } from './api.js'
 import { NotificationCard } from './notification-card.jsx'
 import { QrCode } from './qr.jsx'
 import { styles } from './styles.js'
@@ -328,6 +328,8 @@ export function MobileCompanionSettings({ remote, locale }) {
   const [phoneSettingsRefresh, setPhoneSettingsRefresh] = React.useState(0)
   const [saving, setSaving] = React.useState(false)
   const [saveError, setSaveError] = React.useState(false)
+  const [officialRemoteDraft, setOfficialRemoteDraft] = React.useState('')
+  const [officialRemoteError, setOfficialRemoteError] = React.useState(false)
   React.useEffect(() => {
     let alive = true
     setPhoneSettings({ phase: 'loading', data: null, error: false })
@@ -341,6 +343,12 @@ export function MobileCompanionSettings({ remote, locale }) {
     })()
     return () => { alive = false }
   }, [phoneSettingsRefresh])
+
+  React.useEffect(() => {
+    if (phoneSettings.phase !== 'ready' || !phoneSettings.data) return
+    setOfficialRemoteDraft(phoneSettings.data.settings?.zcodeOfficialRemoteUrl || '')
+    setOfficialRemoteError(false)
+  }, [phoneSettings.phase, phoneSettings.data])
 
   async function saveSetting(key, value) {
     if (saving || !phoneSettings.data) return
@@ -365,6 +373,25 @@ export function MobileCompanionSettings({ remote, locale }) {
   async function toggleNotifier() {
     if (!phoneSettings.data) return
     await saveSetting('notifier', !phoneSettings.data.settings.notifier)
+  }
+
+  async function saveOfficialRemote() {
+    if (saving || !phoneSettings.data) return
+    const trimmed = officialRemoteDraft.trim()
+    const normalized = normalizeZcodeOfficialRemoteUrl(trimmed)
+    if (trimmed && !normalized) {
+      setOfficialRemoteError(true)
+      return
+    }
+    setOfficialRemoteError(false)
+    await saveSetting('zcodeOfficialRemoteUrl', normalized)
+  }
+
+  async function clearOfficialRemote() {
+    if (saving || !phoneSettings.data) return
+    setOfficialRemoteDraft('')
+    setOfficialRemoteError(false)
+    await saveSetting('zcodeOfficialRemoteUrl', '')
   }
 
   const deploymentUrl = deployment?.url
@@ -567,6 +594,59 @@ export function MobileCompanionSettings({ remote, locale }) {
             </div>
             {saveError ? <p className="dshmc-note dshmc-error" role="alert">{t('mobile.saveFailed')}</p> : null}
             <p className="dshmc-note">{t('mobile.deviceNote')}</p>
+          </>
+        )}
+      </section>
+
+      <section className="dshmc-card">
+        <h3 className="dshmc-card-title">{t('mobile.officialRemoteTitle')}</h3>
+        <p className="dshmc-note">{t('mobile.officialRemoteNote')}</p>
+        {phoneSettings.phase === 'loading' ? (
+          <p className="dshmc-note" role="status">{t('mobile.settingsLoading')}</p>
+        ) : phoneSettings.error || !phoneSettings.data ? (
+          <p className="dshmc-note dshmc-error" role="alert">{t('mobile.settingsFailed')}</p>
+        ) : (
+          <>
+            <label className="dshmc-zlabel" htmlFor="dshmc-official-remote-url">{t('mobile.officialRemote')}</label>
+            <input
+              id="dshmc-official-remote-url"
+              className="dshmc-zinput"
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              value={officialRemoteDraft}
+              placeholder={t('mobile.officialRemotePlaceholder')}
+              onChange={event => {
+                setOfficialRemoteDraft(event.target.value)
+                setOfficialRemoteError(false)
+              }}
+              disabled={saving}
+            />
+            {officialRemoteError ? (
+              <p className="dshmc-note dshmc-error" role="alert">{t('mobile.officialRemoteInvalid')}</p>
+            ) : null}
+            {saveError ? <p className="dshmc-note dshmc-error" role="alert">{t('mobile.saveFailed')}</p> : null}
+            <div className="dshmc-row">
+              <button
+                className="dshmc-button dshmc-button-outline"
+                type="button"
+                onClick={saveOfficialRemote}
+                disabled={saving}
+              >
+                {saving ? t('mobile.officialRemoteSaving') : t('mobile.officialRemoteSave')}
+              </button>
+              {phoneSettings.data.settings.zcodeOfficialRemoteUrl ? (
+                <button
+                  className="dshmc-button dshmc-button-ghost"
+                  type="button"
+                  onClick={clearOfficialRemote}
+                  disabled={saving}
+                >
+                  {t('mobile.officialRemoteClear')}
+                </button>
+              ) : null}
+            </div>
           </>
         )}
       </section>

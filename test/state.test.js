@@ -9,7 +9,7 @@ test('state store defaults, persists, and keeps file mode 0600', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mobile-companion-state-'))
   try {
     const store = createStore({ dir })
-    assert.deepEqual(store.get().settings, { keepAwake: true, notifier: true })
+    assert.deepEqual(store.get().settings, { keepAwake: true, notifier: true, zcodeOfficialRemoteUrl: '' })
     assert.deepEqual(store.get().subscriptions, [])
     assert.equal(fs.statSync(store.path).mode & 0o777, 0o600)
 
@@ -41,9 +41,23 @@ test('state store recovers from a corrupt file', () => {
     fs.writeFileSync(path.join(dir, 'state.json'), '{ not json')
     const warnings = []
     const store = createStore({ dir, logger: { warn: message => warnings.push(message) } })
-    assert.deepEqual(store.get().settings, { keepAwake: true, notifier: true })
+    assert.deepEqual(store.get().settings, { keepAwake: true, notifier: true, zcodeOfficialRemoteUrl: '' })
     assert.equal(warnings.length, 1)
     assert.ok(fs.readdirSync(dir).some(name => name.startsWith('state.json.corrupt-')))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('state store trims and persists the ZCode official remote URL', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mobile-companion-state-'))
+  try {
+    const store = createStore({ dir })
+    store.update(state => {
+      state.settings.zcodeOfficialRemoteUrl = '  https://zcode.example/remote?token=abc  '
+    })
+    const reopened = createStore({ dir })
+    assert.equal(reopened.get().settings.zcodeOfficialRemoteUrl, 'https://zcode.example/remote?token=abc')
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
