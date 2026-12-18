@@ -1,19 +1,67 @@
 # 手机伴侣（dsh-mobile-companion）
 
-DeepSeek Harness 的 iPhone 伴侣插件：在 Harness 内提供手机访问设置、Web Push 通知、ZCode 桌面会话只读页、手机 ZCode CLI 任务和保持 Mac 唤醒。ZCode 手机新建任务因 ZCode host-managed app-server 的账号授权限制暂不可用（见下文）。
+![预览](docs/preview.svg)
 
-## 功能位置
+DeepSeek Harness 的 **iPhone 伴侣插件**：把 Harness 自带 Web UI 变成可安装的 HTTPS PWA，并补齐手机访问所需的固定入口、扫码/配对登录、Web Push 通知、ZCode 桌面只读页和保持 Mac 唤醒；支持在手机上创建 ZCode CLI 任务、查看实时输出并审批权限（当前 ZCode host-managed 授权限制下暂不可用，详见下文）。
 
-- **设置 > 手机访问**：公网地址、登录二维码/配对请求、Web Push、保持唤醒和通知开关。
-- **侧边栏 ZCode**：`桌面会话`（只读）和 `手机任务`（ZCode CLI 新任务、实时消息、追加消息、停止、权限审批和用户输入）。
-- 所有 `/mobile/api/*` 路由只接受 owner；未认证为 401，非 owner 为 403。
+> **它不是独立的 iOS 原生 App。** 手机端直接复用 DeepSeek Harness 自带的 Web UI（安装到主屏幕后以 PWA 运行），本仓库提供的是 DSH 插件和配套部署配置。没有 App Store 上架、没有 Apple 开发者账号，也不需要另写一套手机聊天界面。
+
+## 目录
+
+- [功能](#功能)
+- [架构](#架构)
+- [环境要求](#环境要求)
+- [安装](#安装)
+- [公网 HTTPS 部署](#公网-https-部署)
+- [iPhone 验收步骤](#iphone-验收步骤)
+- [ZCode 配置](#zcode-配置)
+- [安全与隐私](#安全与隐私)
+- [验收状态与限制](#验收状态与限制)
+- [卸载与回滚](#卸载与回滚)
+- [开发与测试](#开发与测试)
+- [实现说明与致谢](#实现说明与致谢)
+- [许可证](#许可证)
+
+## 功能
+
+- **设置 → 手机访问**：显示 DSH 当前公网地址和可用性、生成登录二维码、处理配对请求、开关 Web Push、配置保持唤醒。
+- **手机端完整 DSH 能力**：在手机上打开并登录后获得 owner 权限，能查看会话、发消息、处理审批、停止任务，与桌面 Harness 基本一致。
+- **Web Push 系统通知**：Harness 会话和 ZCode 手机任务的状态变化可推送；通知包含会话/任务标题、事件类型、id 和时间，不包含消息正文。支持通知总开关和设备级开关。
+- **ZCode 桌面会话（只读）**：在 Harness 侧边栏的 ZCode 页面只读查看 ZCode 桌面会话列表和对话，页面可见时约 2 秒轮询；不写 ZCode 数据库。
+- **ZCode 手机任务（当前受限）**：手机新建 ZCode CLI 任务、查看消息、追加消息、停止、权限审批、用户输入卡；因 ZCode 账号运行时授权限制暂不可用，见[验收状态与限制](#验收状态与限制)。
+- **保持唤醒**：使用 macOS `caffeinate` 避免 Mac 在服务期间空闲休眠。
+- **固定回环桥**：在 Mac 本机监听 `127.0.0.1:17861`，手机流量经 HTTPS 隧道进入；所有 `/mobile/api/*` 需要 owner 鉴权，未认证返回 401，非 owner 返回 403。
+
+## 架构
+
+```text
+iPhone Safari / PWA
+        │  https://dsh.example.com
+        ▼
+公网入口（二选一）
+  A. 自建：nginx TLS 终止 ── SSH 反向隧道 ──┐
+  B. 备选：Cloudflare named tunnel ─────────┤
+                                             ▼
+                           Mac 本机 127.0.0.1:17861
+                           dsh-mobile-companion 固定回环桥
+                                             │
+                    ┌────────────────────────┼───────────────────────┐
+                    ▼                        ▼                       ▼
+             DSH Web/API 与        ZCode 只读 SQLite 读取        Web Push 状态
+             owner 鉴权            与 ZCode app-server          与 caffeinate
+```
+
+- 手机端不需要安装任何 npm 包，直接加载 DSH 自己的 Web 前端；Service Worker、PWA manifest 和 Web Push 在 HTTPS 来源启用。
+- 插件 Host 端只在 `127.0.0.1:17861` 上提供桥接、静态 Service Worker、鉴权后的手机 API、ZCode 只读读取、任务管理、通知和电源状态；不改变 DSH 自身的监听地址。
+- 公网配置只替换 DSH 的 `web-runtime.publicUrl` 和 `connection.trustedHosts`，让手机来源被信任；桌面端本机访问保持不变。
 
 ## 环境要求
 
 - macOS。
 - DeepSeek Harness `0.3.0-rc.2` 或兼容的 `0.3.x`（插件声明 `engines.dsh`）。
-- 使用 ZCode 功能时：ZCode Desktop / CLI 已安装，且手机任务需要先在 Mac 上完成 ZCode CLI standalone 登录。
-- 公网入口（当前部署）：一台有公网 IP 的 Ubuntu 服务器（云端服务 203.0.113.10）、域名 `example.com` 和 SSH 登录；使用 nginx + Let's Encrypt + SSH 反向隧道。Cloudflare Tunnel 脚本保留为备选。
+- 使用 ZCode 功能时：ZCode Desktop / CLI 已安装；手机任务需要先完成 ZCode CLI standalone 登录（当前协议版本下仍受 host-managed 授权限制）。
+- 公网入口：一台有公网 IP 的 Ubuntu 服务器 + 域名 + SSH，或 Cloudflare 账号中的域名和已登录的 `cloudflared`。
+- Node.js（开发/测试/生成配置需要；运行插件本身使用 DSH 自带环境）。
 
 ## 安装
 
@@ -25,32 +73,42 @@ DeepSeek Harness 的 iPhone 伴侣插件：在 Harness 内提供手机访问设�
 2. **设置** 中出现“手机访问”分区。
 3. 侧边栏出现 **ZCode** 入口。
 
-修改 `cordis.patch.yml` 后，需要在插件管理中重新组合 bundle（`set_bundle` / `set_plugin`）让新的 bundle patch 生效。
-
-### 当前部署
-
-当前已部署 `https://dsh.example.com/`：
-
-- 示例服务器 `203.0.113.10` 上的 nginx 将 `dsh.example.com` 反向代理到 `127.0.0.1:17861`，证书由 Let's Encrypt 提供；
-- 本机 Mac 上的 `com.deepseek.dsh-mobile-companion.revtunnel` LaunchAgent 通过 `ssh -R 127.0.0.1:17861:127.0.0.1:17861 example-server` 把服务器的回环桥接到本机 DSH 桥；
-- DSH `web-runtime.publicUrl` 已设为 `https://dsh.example.com/`，`connection.trustedHosts` 包含该主机；本仓库的 [`cordis.patch.yml`](cordis.patch.yml) 当前就是此公网模式。
-
-公网入口已能提供 DSH 登录页（`/` 返回 401 登录页）、Service Worker（200）和 owner API（401）；iPhone 的配对登录、主屏 PWA 和 Web Push 验收步骤见下文。
+修改 [`cordis.patch.yml`](cordis.patch.yml) 后，需要在插件管理中重新组合 bundle（`set_bundle` / `set_plugin`）让新的 bundle patch 生效。
 
 ### 本机模式
 
-如果需要临时回到只插入插件 Host 行、不覆盖 DSH 公网配置的本机模式，运行：
+仓库默认的 [`cordis.patch.yml`](cordis.patch.yml) 是本机模式：只插入插件 Host 行，不覆盖 DSH 的 `web-runtime.publicUrl` 或 `connection.trustedHosts`。重新生成：
 
 ```bash
 node scripts/configure-deployment.mjs --local
 ```
 
-本机模式下设置会显示 DSH 当前广播的地址和不可用原因（通常仍是仅回环地址，iPhone 不能通过公网连接）；用于本机调试插件、ZCode 只读页和本机 API。
+本机模式下设置会显示 DSH 当前广播的地址和不可用原因（通常是仅回环地址，iPhone 不能通过公网连接）；用于本机调试插件、ZCode 只读页和本机 API。
 
-### 公网 HTTPS（当前：示例服务器反向代理 + SSH 反向隧道）
+### 公网模式
 
-1. 在域名 DNS 添加 `dsh` 的 A 记录，指向服务器公网 IP（当前为 `203.0.113.10`）。
-2. 确认服务器现有 nginx 的 80 端口能为 `/.well-known/acme-challenge/` 提供 webroot（当前为 `/var/www/html`），然后申请证书：
+公网模式会把 `cordis.patch.yml` 更新为：
+
+- 插入插件并设置 `publicHost`；
+- 将 DSH `web-runtime.publicUrl` 设为 `https://dsh.example.com/`；
+- 把该主机追加到 `connection.trustedHosts`（保留启动参数中的 trusted host，以及 profile patch 中 `connection` 覆盖里的静态 trusted host）。
+
+```bash
+node scripts/configure-deployment.mjs dsh.example.com
+```
+
+公网配置会替换 `web-runtime` 和 `connection` 的完整 `config`，脚本已按当前 DSH 版本重述常量字段；升级 DSH 后请先核对这两个字段再重新生成。profile 自己的 patch 层在 bundle 层之后应用；若其中也有 `connection.trustedHosts`，脚本会提示你把公网主机也加入该层，避免 profile 层覆盖后丢失公网信任。
+
+## 公网 HTTPS 部署
+
+两种固定公网入口可选。示例使用 `dsh.example.com`、服务器 `203.0.113.10`、本机用户 `youruser` 和 SSH 别名 `example-server`，请替换成你自己的值。
+
+### 方案 A：自建服务器反向代理 + SSH 反向隧道（推荐，无需 Cloudflare）
+
+适用：已有公网服务器和域名，希望把子域名复用到现有服务器，且不想改动主域名的 nameserver。
+
+1. 在 DNS 添加 `dsh` 的 A 记录，指向服务器公网 IP。
+2. 确认服务器 nginx 的 80 端口能为 `/.well-known/acme-challenge/` 提供 webroot（下面是 `/var/www/html`，按实际修改），申请证书：
 
    ```bash
    sudo certbot certonly --webroot -w /var/www/html \
@@ -58,7 +116,7 @@ node scripts/configure-deployment.mjs --local
      --agree-tos --non-interactive
    ```
 
-3. 安装本仓库的 nginx 配置并加载：
+3. 安装仓库里的 nginx 配置并加载：
 
    ```bash
    sudo cp deploy/nginx-dsh-mobile.conf /etc/nginx/sites-available/dsh-mobile
@@ -66,7 +124,9 @@ node scripts/configure-deployment.mjs --local
    sudo nginx -t && sudo systemctl reload nginx
    ```
 
-4. 在 Mac 上安装反向 SSH LaunchAgent（按实际用户名和 SSH 别名调整 `deploy/com.deepseek.dsh-mobile-companion.revtunnel.plist`）。它运行 `revtunnel-loop.sh`，在 SSH 因网络变化或睡眠断开后自动重连。脚本放在 `~/Library/Application Support`，避免 macOS 限制 launchd 读取 `~/Documents`：
+   该配置只新增 `dsh.example.com` 虚拟主机，不修改现有主站配置；需要把 `server_name`、证书路径和现有站点一致地替换。
+
+4. 在 Mac 上安装反向 SSH LaunchAgent。它运行 supervisor 脚本，在 SSH 因网络变化或睡眠断开后自动重连：
 
    ```bash
    mkdir -p "$HOME/Library/Application Support/dsh-mobile-companion"
@@ -79,6 +139,8 @@ node scripts/configure-deployment.mjs --local
      ~/Library/LaunchAgents/com.deepseek.dsh-mobile-companion.revtunnel.plist
    ```
 
+   先按实际用户名、SSH 别名和仓库路径调整 `deploy/revtunnel-loop.sh` 和 plist。脚本放在 `~/Library/Application Support` 是为了避免 macOS 限制 launchd 读取 `~/Documents`。
+
    服务器上 `curl http://127.0.0.1:17861/mobile/api/settings` 应返回 401（说明反向隧道已通到 DSH，且 owner 鉴权生效）。
 
 5. 生成 DSH 公网 patch 并重新组合 bundle：
@@ -90,9 +152,18 @@ node scripts/configure-deployment.mjs --local
 
    然后在 Harness 插件管理中重新组合 `dsh-mobile-companion`。
 
-6. 验证：`https://dsh.example.com/` 返回 DSH 登录页（未登录 401），`/mobile-companion-sw.js` 返回 200，`/mobile/api/settings` 返回 401。
+6. 验证：
 
-### 备选：Cloudflare 固定隧道
+   ```bash
+   # 未登录应为 401，页面标题为 Connect to this Host
+   curl -o /dev/null -w '%{http_code}\n' https://dsh.example.com/
+   # 200
+   curl -o /dev/null -w '%{http_code}\n' https://dsh.example.com/mobile-companion-sw.js
+   # 401
+   curl -o /dev/null -w '%{http_code}\n' https://dsh.example.com/mobile/api/settings
+   ```
+
+### 方案 B：Cloudflare 固定隧道（备选）
 
 在 Cloudflare 账号中准备一个域名，并先完成一次浏览器登录：
 
@@ -107,21 +178,20 @@ node scripts/configure-deployment.mjs dsh.example.com
 node scripts/setup-cloudflare.mjs example.com dsh.example.com
 ```
 
-- 第一个命令把 `cordis.patch.yml` 更新为公网模式：插入插件、将 DSH `web-runtime.publicUrl` 设为 `https://dsh.example.com/`、保留 `surfaceContext` / `openBrowser` / `printUrl`，并把该主机追加到 `connection.trustedHosts`（保留启动参数中的 trusted host，以及当前 profile patch 中 `connection` 覆盖里的静态 trusted host）。
 - 第二个命令确认 Cloudflare 登录，创建或复用名为 `dsh-mobile-companion` 的 named tunnel，写入专用 DNS 路由和配置文件，并安装/加载用户级 LaunchAgent，将 `https://dsh.example.com` 指向本机固定桥 `http://127.0.0.1:17861`。
-- 两个命令都是幂等的。修改部署后，需要重新安装或让插件 bundle 重新组合（插件管理工具 `set_bundle` / `set_plugin` 可触发 recompose），使新的 bundle patch 生效。
 - 如果网络访问 Cloudflare API 需要代理，请先让 `cloudflared` 在能访问 Cloudflare 的网络环境中完成登录；登录失败时脚本不会创建隧道或 LaunchAgent。
-- 公网配置会替换 `web-runtime` 和 `connection` 的完整 `config`，脚本已按当前 DSH 版本重述常量字段；升级 DSH 后请先核对这两个字段再重新生成。profile 自己的 patch 层在 bundle 层之后应用；若其中也有 `connection.trustedHosts`，脚本会提示你把公网主机也加入该层，避免 profile 层覆盖后丢失公网信任。
+- Cloudflare 免费版的 named tunnel 需要整个域名使用 Cloudflare 的 nameserver；CNAME/partial 或纯子域名接入通常要求 Enterprise。若域名还在被其他项目使用，优先考虑方案 A。
 
-公众端监听仍由 DSH 自身的 Web 服务处理；本插件只提供固定回环桥，不改变 DSH 的监听地址。当前云端服务方案另需服务器 nginx 与反向 SSH，见上文。
+## iPhone 验收步骤
 
-### iPhone 验收
+1. 在 Mac 的 Harness **设置 → 手机访问** 中确认公网状态为可用，生成登录二维码或登录链接。
+2. 用 iPhone Safari 打开二维码或 `https://dsh.example.com/`，完成 DSH 的 **“Connect to this Host”** 登录或配对；如果出现配对请求，在 Mac 的“配对请求”中批准。
+3. 分享 → **添加到主屏幕**。
+4. 如果主屏幕 PWA 没有继承登录，在 PWA 的登录页发起配对，并在 Mac 上批准。
+5. 在 PWA 内打开通知并发送测试通知；确认锁屏/后台、浏览器关闭后仍能收到。
+6. 用蜂窝网络访问一次，并确认 Mac 的保持唤醒和反向 SSH 在空闲时仍可连接。
 
-1. 在 Mac 的 Harness **设置 > 手机访问** 中确认公网状态为可用，生成登录二维码或登录链接。
-2. 用 iPhone Safari 打开二维码或 `https://dsh.example.com/`，完成“Connect to this Host”登录或配对。
-3. 分享 → 添加到主屏幕；如果主屏幕 PWA 没有继承登录，在 PWA 的登录页发起配对，并在 Mac 的“配对请求”中批准。
-4. 在 PWA 内打开通知并发送测试；确认锁屏/后台后仍能收到。
-5. 用蜂窝网络访问一次，并确认 Mac 的保持唤醒和反向 SSH 在空闲时仍可连接。
+> 当前作者环境的 iPhone 已能通过公网 HTTPS 打开并登录；主屏幕 PWA 安装和 Web Push 实际通知尚未完成验收，因此 README 不把这两项标为“已验证”。
 
 ## ZCode 配置
 
@@ -129,7 +199,7 @@ node scripts/setup-cloudflare.mjs example.com dsh.example.com
 
 页面从 `~/.zcode/v2/tasks-index.sqlite` 和 `~/.zcode/cli/db/db.sqlite` 只读读取，仅当页面可见时轮询（约 2 秒），不写入 ZCode 数据库。ZCode 的落盘粒度可能导致非逐 token 显示。
 
-ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌面会话；本插件的桌面会话页保持只读，不重复实现该官方能力。
+ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌面会话；本插件的桌面会话页保持只读，不重复实现该官方能力。桌面会话的双向控制请使用 ZCode 官方移动端远程控制。
 
 ### 手机任务（ZCode CLI）
 
@@ -144,9 +214,9 @@ ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌
    zcode login bigmodel
    ```
 
-   **实测限制（2026-12-18，ZCode Desktop 3.15.3 / CLI 0.16.9）：** 即使 CLI 登录成功（`credentials.json` 出现 `account-provider` 身份、`provider_config.json` 选择 GLM-5.4），插件启动的 `zcode app-server` 仍以 `Provider Registry 中不存在 Model` 拒绝 `session/create`。该 app-server 是 host-managed 的，会向 Host 发送 ZCode 账号运行时/MCP 授权请求；手机任务协议无法提供 ZCode Desktop Host 的账号运行时授权，按照设计要求也不桥接或复制 ZCode 凭据。因此本版本手机新建任务暂不可用（设计中的已知风险），真实模型任务和真实权限审批未通过验收。ZCode 桌面会话的只读页仍可用；桌面会话的双向控制请使用 ZCode 官方移动端远程控制。
+3. 若当前 ZCode 版本仍要求 ZCode Desktop Host 的账号运行时授权，创建任务会显示可读的 Host 授权错误。
 
-3. 在上述限制解决前，创建手机任务会显示可读的 Host 授权错误。
+**实测限制（2026-12-18，ZCode Desktop 3.15.3 / CLI 0.16.9）：** 即使 CLI 登录成功（`credentials.json` 出现 `account-provider` 身份、`provider_config.json` 选择 GLM-5.4），插件启动的 `zcode app-server` 仍以 `Provider Registry 中不存在 Model` 拒绝 `session/create`。该 app-server 是 host-managed 的，会向 Host 发送 ZCode 账号运行时/MCP 授权请求；手机任务协议无法提供 ZCode Desktop Host 的账号运行时授权，按照设计要求也不桥接或复制 ZCode 凭据。因此本版本手机新建任务暂不可用（设计中的已知风险），真实模型任务和真实权限审批未通过验收。
 
 默认使用最近一个 ZCode 桌面会话的模型；表单提供工作区（优先 DSH Workspaces，回退到最近 ZCode 工作区）和模式（build / edit / plan / guarded / yolo，默认 build）。
 
@@ -167,16 +237,32 @@ ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌
 ## 安全与隐私
 
 - `/mobile/api/*` 始终经过 DSH owner 鉴权；Service Worker 脚本匿名可读但不含个人数据。
-- 桥只监听 `127.0.0.1:17861`；公网流量经 nginx TLS 终止和 SSH 反向隧道进入本机，或备选的 Cloudflare 固定隧道。
+- 桥只监听 `127.0.0.1:17861`；公网流量经 nginx TLS 终止和 SSH 反向隧道，或备选的 Cloudflare 固定隧道进入本机。
 - ZCode 桌面读取使用只读 SQLite 连接；手机任务的 app-server 可能按 ZCode 自身权限修改工作区文件，请通过模式与审批卡控制。
 - Web Push 内容包含会话或任务标题、事件类型、会话或任务 id 和时间，不包含消息正文；VAPID 密钥与订阅保存在 `~/.dsh/state/dsh-mobile-companion`。
 - 插件不把 ZCode 桌面会话内容写入 Harness 会话日志。
 - 通知总开关关闭后，Harness 与 ZCode 提醒都会暂停；手机访问设置也提供 Web Push 的设备级开关。
+- 不要把服务器私钥、`.ssh`、Web Push 私钥、ZCode 凭据或 `~/.dsh/state` 提交到仓库。
+
+## 验收状态与限制
+
+| 项目 | 状态 |
+| --- | --- |
+| 本机插件、设置页、固定回环桥、Service Worker、owner 鉴权 | 已实现，自动测试通过 |
+| ZCode 桌面只读页 | 已实现，SQLite 只读测试通过 |
+| Web Push 服务端、通知卡片、Vapid/订阅持久化 | 已实现，单元测试通过 |
+| 公网 HTTPS（自建 nginx + SSH 反向隧道） | 已部署并验证 TLS、登录页、SW 200、API 401 |
+| iPhone 打开公网地址并登录 | 已验证 |
+| 主屏幕 PWA 安装 | **待验证** |
+| 浏览器/主屏关闭后的 Web Push 实际通知 | **待验证** |
+| ZCode 手机新建任务、真实模型任务、真实权限审批 | **暂不可用**（host-managed 账号运行时授权限制） |
+
+自动测试：76 项，`npm test` 全部通过（2026-12-18）。
 
 ## 卸载与回滚
 
 1. 在 Harness 的 **Plugins** 中移除“手机伴侣”，或使用插件管理工具对精确的 bundle 标识执行 `remove_bundle`。这会移除插件行、客户端注册和本机 API。
-2. 若使用当前示例服务器方案，移除反向隧道、nginx 站点和证书（按需保留或删除 DNS）：
+2. 若使用自建服务器方案，移除反向隧道、nginx 站点和证书（按需保留或删除 DNS）：
 
    ```bash
    launchctl bootout "gui/$(id -u)" \
@@ -190,33 +276,47 @@ ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌
    sudo nginx -t && sudo systemctl reload nginx
    ```
 
-   同时在云端服务 DNS 删除 `dsh` 的 A 记录。
+   同时在 DNS 删除 `dsh` 的 A 记录。
 
-   若曾使用公网 Cloudflare 备选方案，则移除其启动代理与云隧道：
+3. 若曾使用 Cloudflare 备选方案，移除其启动代理与云隧道：
 
    ```bash
-   launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.deepseek.dsh-mobile-companion.cloudflared.plist"
+   launchctl bootout "gui/$(id -u)" \
+     "$HOME/Library/LaunchAgents/com.deepseek.dsh-mobile-companion.cloudflared.plist"
    cloudflared tunnel delete dsh-mobile-companion
    ```
 
-   同时删除 `~/Library/LaunchAgents/com.deepseek.dsh-mobile-companion.cloudflared.plist` 和 `~/.cloudflared/dsh-mobile-companion.yml`（如不再需要），并在 Cloudflare 控制台删除对应 CNAME。
-3. 本机模式没有 DSH Web 配置覆盖；移除 bundle 后 DSH 自动回到 base 配置。
-4. 如需清除本机状态，删除 `~/.dsh/state/dsh-mobile-companion`。不要删除 `~/.zcode`，那是 ZCode 自己的数据。
+   同时删除对应 LaunchAgent、`~/.cloudflared/dsh-mobile-companion.yml` 和 Cloudflare 控制台中的 CNAME。
+4. 本机模式没有 DSH Web 配置覆盖；移除 bundle 后 DSH 自动回到 base 配置。
+5. 如需清除本机状态，删除 `~/.dsh/state/dsh-mobile-companion`。不要删除 `~/.zcode`，那是 ZCode 自己的数据。
 
-## 验证与限制
-
-- 自动测试：`npm test`；构建：`npm run build`。
-- ZCode 桌面只读路径通过 SQLite 只读测试验证不写数据库。
-- ZCode 手机任务的协议、权限等待、用户输入、停止、退出清理和错误映射由假协议客户端单测覆盖。2026-12-18 完成真实 ZCode CLI 登录后，真实 app-server 仍因 host-managed 账号授权拒绝模型请求（`Provider Registry 中不存在 Model`），真实模型任务与真实权限审批尚未通过验收；当前版本手机新建任务不可用。
-- 当前公网入口已配置并验证 TLS、DSH 登录页、Service Worker 和 owner 鉴权；iPhone 蜂窝访问、PWA 安装、配对登录和浏览器关闭后的 Web Push 仍需在实际 iPhone 上验证。
-- 页面视觉和主屏 PWA 的最终检查需要在实际 iPhone/桌面浏览器中完成；仅有服务端测试不等于界面验收。
-
-## 开发
+## 开发与测试
 
 ```bash
-npm test
+npm ci
 npm run build
+npm test
 node scripts/configure-deployment.mjs --local
 ```
 
-设计文档见 [`docs/superpowers/specs/2026-12-17-mobile-companion-design.md`](docs/superpowers/specs/2026-12-17-mobile-companion-design.md)，实现计划见 [`docs/superpowers/plans/2026-12-17-mobile-companion.md`](docs/superpowers/plans/2026-12-17-mobile-companion.md)。
+- 设计文档：[`docs/superpowers/specs/2026-12-17-mobile-companion-design.md`](docs/superpowers/specs/2026-12-17-mobile-companion-design.md)
+- 实现计划：[`docs/superpowers/plans/2026-12-17-mobile-companion.md`](docs/superpowers/plans/2026-12-17-mobile-companion.md)
+- 项目细节图：[`docs/preview.svg`](docs/preview.svg)
+
+### 测试范围
+
+- 固定回环桥、API 路由、owner 鉴权、状态持久化、大小限制；
+- Web Push 订阅、通知内容、静默/总开关；
+- ZCode SQLite 只读、ZCode app-server 协议解析、任务生命周期、权限/用户输入、停止/退出清理；
+- 客户端 bundle、清单、部署脚本和文档元数据。
+
+## 实现说明与致谢
+
+- 本项目由作者与 AI 编程助手在 2026-12-17/18 的开发会话中，根据设计文档从零实现。插件代码为原创实现，**不是其他手机端应用的复制或 fork**。
+- 手机端不是独立的 iOS App，复用了 DeepSeek Harness 自带的 Web UI；Web Push 使用浏览器标准，公网入口使用 Let's Encrypt / nginx / SSH 或可选的 Cloudflare Tunnel。
+- ZCode 桌面页和手机任务协议参考了 ZCode Desktop 3.15.3 / CLI 0.16.9 的实际协议与官方能力；桌面会话的双向远程控制直接使用 ZCode 官方“移动端远程控制”，本项目只实现只读页。
+- 感谢 DeepSeek Harness、ZCode 和 Web Push 生态提供的公开能力。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 kohl7614

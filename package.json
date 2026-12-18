@@ -2,9 +2,18 @@
   "name": "dsh-mobile-companion",
   "version": "0.1.0",
   "private": true,
-  "description": "A phone companion for DeepSeek Harness: remote access, Web Push, read-only ZCode desktop sessions, and ZCode CLI phone tasks with approval.",
+  "description": "A phone companion for DeepSeek Harness: fixed HTTPS access, Web Push, read-only ZCode desktop sessions, and a ZCode CLI phone-task UI (currently blocked by ZCode host-managed auth).",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kohl7614/dsh-mobile-companion.git"
+  },
+  "homepage": "https://github.com/kohl7614/dsh-mobile-companion#readme",
+  "bugs": {
+    "url": "https://github.com/kohl7614/dsh-mobile-companion/issues"
+  },
+  "author": "kohl7614",
   "engines": {
     "dsh": "^0.3.0-rc.2"
   },
