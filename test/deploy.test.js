@@ -179,6 +179,7 @@ test('bundle display metadata, detail documents, icon, and preview are present',
   for (const file of [
     'deploy/nginx-dsh-mobile.conf',
     'deploy/com.deepseek.dsh-mobile-companion.revtunnel.plist',
+    'deploy/revtunnel-loop.sh',
   ]) {
     assert.equal(fs.existsSync(path.join(ROOT, file)), true)
   }

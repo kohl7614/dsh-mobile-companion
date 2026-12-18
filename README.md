@@ -66,9 +66,12 @@ node scripts/configure-deployment.mjs --local
    sudo nginx -t && sudo systemctl reload nginx
    ```
 
-4. 在 Mac 上安装反向 SSH LaunchAgent（按实际用户名、SSH 别名调整 `deploy/com.deepseek.dsh-mobile-companion.revtunnel.plist`）：
+4. 在 Mac 上安装反向 SSH LaunchAgent（按实际用户名和 SSH 别名调整 `deploy/com.deepseek.dsh-mobile-companion.revtunnel.plist`）。它运行 `revtunnel-loop.sh`，在 SSH 因网络变化或睡眠断开后自动重连。脚本放在 `~/Library/Application Support`，避免 macOS 限制 launchd 读取 `~/Documents`：
 
    ```bash
+   mkdir -p "$HOME/Library/Application Support/dsh-mobile-companion"
+   cp deploy/revtunnel-loop.sh \
+     "$HOME/Library/Application Support/dsh-mobile-companion/revtunnel-loop.sh"
    cp deploy/com.deepseek.dsh-mobile-companion.revtunnel.plist \
      ~/Library/LaunchAgents/com.deepseek.dsh-mobile-companion.revtunnel.plist
    plutil -lint ~/Library/LaunchAgents/com.deepseek.dsh-mobile-companion.revtunnel.plist
