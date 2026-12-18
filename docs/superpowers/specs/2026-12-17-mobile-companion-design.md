@@ -34,6 +34,12 @@
 - 用户选择 A：不重复实现 ZCode 官方 remote。Harness 插件在 ZCode 页提供 ZCode 官方移动端远程控制的入口和二维码；用户在 ZCode Desktop 的“移动端远程控制”生成链接，粘贴到 Harness“设置 → 手机访问”；实际输入、附件和审批在 ZCode 官方 remote 中完成。
 - 入口的实现约束：链接只能由用户提供，插件不读取 ZCode 私有 IPC；链接只保存在本机 owner-only 插件状态；插件不自动启动 ZCode remote，也不桥接 ZCode 凭据。ZCode Desktop 需保持运行。
 
+## 2.3 无域名部署选项（2026-12-18）
+
+- 为方便 fork 用户在不购买自有域名的情况下试用，新增 Tailscale Funnel 方案：`setup-tailscale-funnel.mjs` 读取 MagicDNS 名称并执行 `tailscale funnel --bg 17861`，再由 `configure-deployment.mjs <ts.net host>` 配置 DSH 公网地址和 trustedHosts。
+- 该方案依赖 Tailscale 账号/tailnet、MagicDNS、HTTPS 证书和 Funnel node attribute；手机不需要安装 Tailscale。Funnel 只允许公网 443/8443/10000，脚本将本地 17861 映射到公网 443。
+- 作者环境未安装 Tailscale，此路径未做端到端 Funnel 验证；自建服务器和 Cloudflare 路径不变。
+
 ## 3. 目标
 
 1. 在 iPhone 上通过固定 HTTPS 地址打开 Harness，登录（PWA 内配对，或扫码/登录链接）后，拥有完整 owner 权限；可看会话、发消息、审批、停止，与桌面 Harness 一致。

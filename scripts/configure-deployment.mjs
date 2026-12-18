@@ -195,7 +195,7 @@ function main() {
   fs.writeFileSync(target, patch, 'utf8')
   console.log(`Wrote ${target}`)
   if (args.length === 1 && args[0] !== '--local') {
-    console.log('Next: follow the public HTTPS steps in README (server reverse proxy, or optional setup-cloudflare.mjs), then reinstall/recompose the bundle.')
+    console.log('Next: follow the public HTTPS steps in README (server reverse proxy, Tailscale Funnel, or optional Cloudflare setup), then reinstall/recompose the bundle.')
   } else {
     console.log('Local mode: no public endpoint or trusted-host override is configured.')
   }

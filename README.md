@@ -61,7 +61,7 @@ iPhone Safari / PWA
 - macOS。
 - DeepSeek Harness `0.3.0-rc.2` 或兼容的 `0.3.x`（插件声明 `engines.dsh`）。
 - 使用 ZCode 功能时：ZCode Desktop / CLI 已安装；手机任务需要先完成 ZCode CLI standalone 登录（当前协议版本下仍受 host-managed 授权限制）。
-- 公网入口：一台有公网 IP 的 Ubuntu 服务器 + 域名 + SSH，或 Cloudflare 账号中的域名和已登录的 `cloudflared`。
+- 公网入口：一台有公网 IP 的 Ubuntu 服务器 + 域名 + SSH，或 Cloudflare 账号中的域名和已登录的 `cloudflared`，或 Tailscale 账号（Funnel 无需自有域名）。
 - Node.js（开发/测试/生成配置需要；运行插件本身使用 DSH 自带环境）。
 
 ## 安装
@@ -102,7 +102,7 @@ node scripts/configure-deployment.mjs dsh.example.com
 
 ## 公网 HTTPS 部署
 
-两种固定公网入口可选。示例使用 `dsh.example.com`、服务器 `203.0.113.10`、本机用户 `youruser` 和 SSH 别名 `example-server`，请替换成你自己的值。
+三种固定公网入口可选。示例使用 `dsh.example.com`、服务器 `203.0.113.10`、本机用户 `youruser` 和 SSH 别名 `example-server`，请替换成你自己的值。
 
 ### 方案 A：自建服务器反向代理 + SSH 反向隧道（推荐，无需 Cloudflare）
 
@@ -182,6 +182,43 @@ node scripts/setup-cloudflare.mjs example.com dsh.example.com
 - 第二个命令确认 Cloudflare 登录，创建或复用名为 `dsh-mobile-companion` 的 named tunnel，写入专用 DNS 路由和配置文件，并安装/加载用户级 LaunchAgent，将 `https://dsh.example.com` 指向本机固定桥 `http://127.0.0.1:17861`。
 - 如果网络访问 Cloudflare API 需要代理，请先让 `cloudflared` 在能访问 Cloudflare 的网络环境中完成登录；登录失败时脚本不会创建隧道或 LaunchAgent。
 - Cloudflare 免费版的 named tunnel 需要整个域名使用 Cloudflare 的 nameserver；CNAME/partial 或纯子域名接入通常要求 Enterprise。若域名还在被其他项目使用，优先考虑方案 A。
+
+### 方案 C：Tailscale Funnel（无需自有域名）
+
+如果不想购买域名，可以用 [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel) 提供固定、受信证书保护的 `https://<machine>.<tailnet>.ts.net/` 公网地址。**手机不需要安装 Tailscale**；Mac 必须保持 Tailscale 在线和唤醒。
+
+前提：
+
+- Tailscale 账号/tailnet；Mac 安装官方直接下载版的 Tailscale（带 CLI）；在 Tailscale 管理台启用 MagicDNS、HTTPS certificates，并允许该节点的 Funnel（默认关闭，需要 node attribute）。
+- 本插件固定桥监听 `127.0.0.1:17861`。
+
+步骤：
+
+```bash
+node scripts/setup-tailscale-funnel.mjs
+```
+
+该脚本读取 `tailscale status --json` 的 MagicDNS 名称，检查 `.ts.net` 和在线状态，执行 `tailscale funnel --bg 17861`，并打印类似 `https://my-mac.tail1234.ts.net/` 的地址。也可以手动执行：
+
+```bash
+tailscale funnel --bg 17861
+```
+
+然后使用打印的 `*.ts.net` 主机名生成 Harness 公网配置并重新组合 bundle：
+
+```bash
+node scripts/configure-deployment.mjs my-mac.tail1234.ts.net
+```
+
+最后用 iPhone Safari 打开该地址，登录、添加到主屏幕并测试通知。ZCode 官方 remote 链接仍在 Harness 的“设置 → 手机访问”里粘贴。
+
+说明：
+
+- Tailscale 的 Funnel 只允许公网 443/8443/10000；本方案把本地 `17861` 映射到公网 443，不需要额外端口。
+- Funnel 默认关闭；如果脚本报 Funnel 无法启用，请到 Tailscale 管理台的 ACL/policy 为该节点添加 `funnel` 属性，并确认 MagicDNS/HTTPS 已启用。
+- 停止 Funnel：`tailscale funnel reset`。
+- Funnel 会把 Harness 暴露到公网；本插件 owner 鉴权、Service Worker 无个人数据等约束不变。Tailscale Funnel 的可用性/配额取决于 tailnet 与地区。
+- **本仓库提供脚本和文档；作者环境未安装 Tailscale，因此这条路径尚未做端到端 Funnel 验证。** 自建服务器与 Cloudflare 方案保持原样。
 
 ## iPhone 验收步骤
 
@@ -288,9 +325,10 @@ ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌
 | iPhone 打开公网地址并登录 | 已验证 |
 | 主屏幕 PWA 安装 | 已验证 |
 | 浏览器/主屏关闭后的 Web Push 实际通知 | 已验证 |
+| Tailscale Funnel（无自有域名）部署 | 脚本与文档已提供；作者环境未安装 Tailscale，未端到端验证 |
 | ZCode 手机新建任务、真实模型任务、真实权限审批 | **暂不可用**（host-managed 账号运行时授权限制） |
 
-自动测试：79 项，`npm test` 全部通过（2026-12-18）。
+自动测试：81 项，`npm test` 全部通过（2026-12-18）。
 
 ## 卸载与回滚
 

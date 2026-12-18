@@ -14,6 +14,10 @@ import {
   renderLaunchAgent,
   validateHostname,
 } from '../scripts/setup-cloudflare.mjs'
+import {
+  funnelArgs,
+  parseTailscaleStatus,
+} from '../scripts/setup-tailscale-funnel.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -110,6 +114,35 @@ test('Cloudflare hostname validation stays inside the provided zone', () => {
   })
   assert.throws(() => validateHostname('example.com', 'example.org'), /inside Cloudflare zone/)
   assert.throws(() => validateHostname('', 'dsh.example.com'), /required/)
+})
+
+test('Tailscale Funnel uses the MagicDNS node name and the local bridge port', () => {
+  assert.deepEqual(
+    parseTailscaleStatus(JSON.stringify({
+      Self: { DNSName: 'mac.tail1234.ts.net.', Online: true },
+    })),
+    { host: 'mac.tail1234.ts.net' },
+  )
+  assert.deepEqual(funnelArgs(), ['funnel', '--bg', '17861'])
+  assert.deepEqual(funnelArgs(18888), ['funnel', '--bg', '18888'])
+})
+
+test('Tailscale Funnel refuses missing or non-ts.net names and offline nodes', () => {
+  assert.throws(
+    () => parseTailscaleStatus(JSON.stringify({ Self: { DNSName: '', Online: true } })),
+    /MagicDNS/,
+  )
+  assert.throws(
+    () => parseTailscaleStatus(JSON.stringify({ Self: { DNSName: 'mac.example.com.', Online: true } })),
+    /ts\.net/,
+  )
+  assert.throws(
+    () => parseTailscaleStatus(JSON.stringify({
+      Self: { DNSName: 'mac.tail1234.ts.net.', Online: false },
+    })),
+    /online/,
+  )
+  assert.throws(() => parseTailscaleStatus('not json'), /Tailscale status/)
 })
 
 test('Cloudflare config routes the hostname to the local fixed bridge', () => {
