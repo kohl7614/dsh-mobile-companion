@@ -195,7 +195,7 @@ test('validates allowed workspaces and modes before starting a server', async ()
   }
 })
 
-test('maps provider-registry creation failures to an actionable ZCode CLI login error', async () => {
+test('reports the ZCode Host provider-auth limitation for provider-registry failures', async () => {
   const harness = makeHarness({
     configureClient: client => {
       client.createError = Object.assign(
@@ -207,7 +207,9 @@ test('maps provider-registry creation failures to an actionable ZCode CLI login 
   try {
     await assert.rejects(
       harness.manager.create({ workspacePath: '/tmp/alpha', mode: 'build' }),
-      error => error.code === 'ZCODE_TASK_BACKEND' && /zcode login/i.test(error.message),
+      error => error.code === 'ZCODE_TASK_BACKEND'
+        && /ZCode Desktop Host/.test(error.message)
+        && !/运行 `zcode login`/.test(error.message),
     )
     assert.equal(harness.manager.list().length, 0)
     assert.equal(harness.clients[0].disposed, true)
@@ -384,7 +386,7 @@ test('answers runtime preferences itself but reports unsupported server requests
       params: { sessionId: id, providerId: 'account:test' },
     })
     assert.equal(headers.headersApplied, false)
-    assert.match(headers.errorMessage, /zcode login/i)
+    assert.match(headers.errorMessage, /ZCode Desktop Host/)
 
     await assert.rejects(
       client.emitServerRequest({ id: 203, method: 'unknown/method', params: {} }),

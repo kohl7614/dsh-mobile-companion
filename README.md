@@ -77,7 +77,9 @@ ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌
    zcode login bigmodel
    ```
 
-3. 重新创建手机任务。若模型仍未就绪，页面会显示可读的 `zcode login` 提示。
+   **实测限制（2026-12-18，ZCode Desktop 3.15.3 / CLI 0.16.9）：** 即使 CLI 登录成功（`credentials.json` 出现 `account-provider` 身份、`provider_config.json` 选择 GLM-5.4），插件启动的 `zcode app-server` 仍以 `Provider Registry 中不存在 Model` 拒绝 `session/create`。该 app-server 是 host-managed 的，会向 Host 发送 ZCode 账号运行时/MCP 授权请求；手机任务协议无法提供 ZCode Desktop Host 的账号运行时授权，按照设计要求也不桥接或复制 ZCode 凭据。因此本版本手机新建任务暂不可用（设计中的已知风险），真实模型任务和真实权限审批未通过验收。ZCode 桌面会话的只读页仍可用；桌面会话的双向控制请使用 ZCode 官方移动端远程控制。
+
+3. 在上述限制解决前，创建手机任务会显示可读的 Host 授权错误。
 
 默认使用最近一个 ZCode 桌面会话的模型；表单提供工作区（优先 DSH Workspaces，回退到最近 ZCode 工作区）和模式（build / edit / plan / guarded / yolo，默认 build）。
 
@@ -122,7 +124,7 @@ ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌
 
 - 自动测试：`npm test`；构建：`npm run build`。
 - ZCode 桌面只读路径通过 SQLite 只读测试验证不写数据库。
-- ZCode 手机任务的协议、权限等待、用户输入、停止、退出清理和错误映射由假协议客户端单测覆盖；真实模型任务与真实权限请求仍需要在完成 ZCode CLI 登录后用真实 ZCode 账号验证。
+- ZCode 手机任务的协议、权限等待、用户输入、停止、退出清理和错误映射由假协议客户端单测覆盖。2026-12-18 完成真实 ZCode CLI 登录后，真实 app-server 仍因 host-managed 账号授权拒绝模型请求（`Provider Registry 中不存在 Model`），真实模型任务与真实权限审批尚未通过验收；当前版本手机新建任务不可用。
 - 公网 Cloudflare 入口、iPhone 蜂窝访问、PWA 安装和浏览器关闭后的 Web Push 需要在完成 Cloudflare 登录后按设计文档第 10 节验证。
 - 页面视觉和主屏 PWA 的最终检查需要在实际 iPhone/桌面浏览器中完成；仅有服务端测试不等于界面验收。
 

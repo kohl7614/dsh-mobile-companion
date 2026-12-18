@@ -52,10 +52,10 @@ function friendlyZcodeMessage(error, stage = 'task') {
     return 'ZCode 未选定模型。请先在 ZCode Desktop 打开一个任务以继承模型，或在 ZCode 中完成登录后重试。'
   }
   if (/Provider Registry 中不存在 Model/i.test(text)) {
-    return 'ZCode 无法使用当前账号模型。请先在 Mac 上运行 `zcode login` 完成 ZCode CLI 登录，然后重试。'
+    return 'ZCode app-server 无法使用当前账号模型。即使已完成 `zcode login`，它仍需要 ZCode Desktop Host 提供账号/运行时会话授权；当前手机任务协议无法提供该 Host 授权，手机新建任务暂不可用。ZCode 桌面会话仍可在本页只读查看。'
   }
   if (/Provider runtime headers|requestProviderRuntimeHeaders|ZCode 账号授权/i.test(text)) {
-    return 'ZCode 账号授权不可用。请先在 Mac 上运行 `zcode login` 完成 ZCode CLI 登录，然后重试。'
+    return 'ZCode app-server 需要 ZCode Desktop Host 的账号运行时授权；当前插件无法提供，手机新建任务暂不可用。'
   }
   if (/not logged in|login required|请先登录|未登录/i.test(text)) {
     return 'ZCode 账号未登录。请先在 Mac 上运行 `zcode login` 完成 ZCode CLI 登录。'
@@ -632,7 +632,7 @@ export function createTaskManager(options = {}) {
     if (method === 'interaction/requestProviderRuntimeHeaders') {
       return {
         headersApplied: false,
-        errorMessage: 'ZCode 账号授权不可用：请先在 Mac 上运行 `zcode login` 完成登录。',
+        errorMessage: 'ZCode app-server 需要 ZCode Desktop Host 的账号运行时授权；当前插件无法提供，手机新建任务暂不可用。',
       }
     }
     if (method === 'interaction/requestOfficialMcpAuthHeaders') {
