@@ -191,7 +191,7 @@ node scripts/setup-cloudflare.mjs example.com dsh.example.com
 5. 在 PWA 内打开通知并发送测试通知；确认锁屏/后台、浏览器关闭后仍能收到。
 6. 用蜂窝网络访问一次，并确认 Mac 的保持唤醒和反向 SSH 在空闲时仍可连接。
 
-> 当前作者环境的 iPhone 已能通过公网 HTTPS 打开并登录；主屏幕 PWA 安装和 Web Push 实际通知尚未完成验收，因此 README 不把这两项标为“已验证”。
+> 2026-12-18：作者环境的 iPhone 已通过公网 HTTPS 打开并登录，并完成主屏幕 PWA 安装与 Web Push 测试。
 
 ## ZCode 配置
 
@@ -253,8 +253,8 @@ ZCode Desktop 内置“移动端远程控制”用于双向控制运行中的桌
 | Web Push 服务端、通知卡片、Vapid/订阅持久化 | 已实现，单元测试通过 |
 | 公网 HTTPS（自建 nginx + SSH 反向隧道） | 已部署并验证 TLS、登录页、SW 200、API 401 |
 | iPhone 打开公网地址并登录 | 已验证 |
-| 主屏幕 PWA 安装 | **待验证** |
-| 浏览器/主屏关闭后的 Web Push 实际通知 | **待验证** |
+| 主屏幕 PWA 安装 | 已验证 |
+| 浏览器/主屏关闭后的 Web Push 实际通知 | 已验证 |
 | ZCode 手机新建任务、真实模型任务、真实权限审批 | **暂不可用**（host-managed 账号运行时授权限制） |
 
 自动测试：76 项，`npm test` 全部通过（2026-12-18）。
