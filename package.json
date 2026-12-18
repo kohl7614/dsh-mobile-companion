@@ -21,6 +21,7 @@
     "docs",
     "icon.svg",
     "cordis.patch.yml",
+    "deploy",
     "README.md"
   ],
   "scripts": {

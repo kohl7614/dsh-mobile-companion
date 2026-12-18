@@ -169,8 +169,20 @@ test('bundle display metadata, detail documents, icon, and preview are present',
   }
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8')
   assert.match(readme, /^# 手机伴侣/m)
+  assert.match(readme, /示例服务器反向代理/)
+  assert.match(readme, /dsh\.example-server\.cn/)
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   assert.match(pkg.engines.dsh, /^\^0\.3\.0/)
   assert.equal(pkg.files.includes('docs'), true)
   assert.equal(pkg.files.includes('cordis.patch.yml'), true)
+  assert.equal(pkg.files.includes('deploy'), true)
+  for (const file of [
+    'deploy/nginx-dsh-mobile.conf',
+    'deploy/com.deepseek.dsh-mobile-companion.revtunnel.plist',
+  ]) {
+    assert.equal(fs.existsSync(path.join(ROOT, file)), true)
+  }
+  const currentPatch = fs.readFileSync(path.join(ROOT, 'cordis.patch.yml'), 'utf8')
+  assert.match(currentPatch, /publicHost: dsh\.example-server\.cn/)
+  assert.match(currentPatch, /publicUrl: https:\/\/dsh\.example-server\.cn\//)
 })

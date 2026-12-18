@@ -1,7 +1,7 @@
 # 手机端 Harness 伴侣（dsh-mobile-companion）设计
 
 日期：2026-12-17
-状态：待用户确认（已做一轮实现者审查，问题已并入本文）
+状态：已确认（2026-12-18 的用户决定见下方部署变更记录）
 
 ## 1. 意图
 
@@ -11,7 +11,7 @@
 
 - 手机端直接复用 Harness 自带的网页界面；不另做一套聊天界面。手机通过 Safari 打开并“添加到主屏幕”，以 PWA 形态使用。
 - 手机为 iPhone。
-- 远程访问使用 Cloudflare Tunnel（用户有账号和域名）。
+- 远程访问使用 Cloudflare Tunnel（2026-12-18 经用户批准改为示例服务器反向代理 + SSH 反向隧道，见下方变更记录）。
 - ZCode 第一版：在 Harness 里只读查看 ZCode 桌面会话，并支持从手机发起新的 ZCode 命令行任务并实时查看输出。不向正在运行的 ZCode 桌面会话写入消息。
 - 通知方式由我推荐：采用 Web Push（Harness PWA 系统通知）；如果 iPhone 上不稳定，再加 Bark 作为补充。
 
@@ -22,6 +22,11 @@
 - Desktop 窗口加载的页面来源是 `dsh-app://app`；Electron 主进程会把非静态路径的请求转发到 Host 并附上桌面凭据。因此插件注册的同源 HTTP 路由在桌面窗口和手机浏览器上都能用；Service Worker 与 PWA 安装只在手机的 HTTPS 来源上启用。
 - ZCode Desktop 3.15.3 的界面里带有“移动端远程控制”（Web Remote Control）：可生成二维码/链接，通过 relay 让手机控制当前桌面工作区。这属于 ZCode 官方能力，本项目不重复实现，并把它作为手机双向控制“运行中的 ZCode 桌面会话”的配套途径。本项目自己的 ZCode 页因此保持只读（桌面会话）和手机任务可交互。
 - ZCode 在 `build` 等模式下修改文件前可能发起权限请求；手机任务若不能显示并回传这类请求，任务会卡住。本设计必须覆盖这一点。
+
+## 2.1 部署变更记录（2026-12-18）
+
+- 用户批准把固定公网入口从 Cloudflare Tunnel 改为 `example.com` 下的 `dsh.example.com`：示例服务器 `203.0.113.10` 上的 nginx 做 TLS 反向代理，Mac 通过 SSH 反向隧道把服务器 `127.0.0.1:17861` 接到本机 DSH 桥。这样不改动现有主站的 nameserver 和主域名解析。Cloudflare 脚本保留为备选。
+- ZCode CLI 登录已由用户完成，但真实 `zcode app-server` 仍以 `Provider Registry 中不存在 Model` 拒绝 `session/create`，原因是 host-managed app-server 需要 ZCode Desktop Host 的账号运行时授权。用户已接受“ZCode 手机新建任务在本版本暂不可用”；只读桌面页和 ZCode 官方移动端远程控制仍可用。
 
 ## 3. 目标
 
